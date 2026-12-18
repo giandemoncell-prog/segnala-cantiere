@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f8b">
+<title>Segnala cantiere</title>
+<style>
+  :root { --c: #1f6f8b; --bg: #f4f6f8; --txt: #1d2730; --mut: #66737f; --ok: #2e8b57; --err: #c0392b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--txt); }
+  header { background: var(--c); color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 2; }
+  header img { height: 38px; background: #fff; border-radius: 6px; padding: 2px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { display: block; opacity: .85; font-size: 12px; }
+  main { max-width: 560px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  label { display: block; font-size: 13px; color: var(--mut); margin: 10px 0 4px; }
+  input, textarea { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #cfd6dc; border-radius: 8px; font-family: inherit; }
+  button { font-size: 16px; padding: 12px 16px; border-radius: 10px; border: 0; background: var(--c); color: #fff; cursor: pointer; width: 100%; font-weight: 600; }
+  button.sec { background: #e7edf1; color: var(--txt); }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .shot { position: relative; border: 2px dashed #b9c4cc; border-radius: 10px; min-height: 140px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--mut); cursor: pointer; overflow: hidden; background: #fafbfc; }
+  .shot img { width: 100%; display: block; }
+  .shot .x { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.6); color: #fff; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .big { font-size: 34px; display: block; }
+  .msg { padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
+  .msg.ok { background: #e3f4ea; color: var(--ok); }
+  .msg.err { background: #fbe7e5; color: var(--err); }
+  .msg.info { background: #e6f1f6; color: var(--c); }
+  .gps { font-size: 13px; color: var(--mut); margin-top: 8px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .tabs button { padding: 10px; font-size: 14px; }
+  .item { border-bottom: 1px solid #eef1f3; padding: 10px 0; font-size: 14px; }
+  .item:last-child { border: 0; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #e7edf1; }
+  .demo { background: #fff4d6; color: #7a5a00; text-align: center; font-size: 13px; padding: 6px; }
+  main.largo { max-width: 900px; }
+  select { width: 100%; font-size: 15px; padding: 9px; border: 1px solid #cfd6dc; border-radius: 8px; background: #fff; font-family: inherit; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip { padding: 5px 10px; border-radius: 14px; font-size: 13px; background: #e7edf1; cursor: pointer; border: 2px solid transparent; }
+  .chip.on { border-color: var(--c); background: #fff; }
+  .lead { cursor: pointer; }
+  .lead:hover { background: #f7f9fa; }
+  .b-alto { background: #e3f4ea; color: var(--ok); }
+  .b-basso { background: #fbe7e5; color: var(--err); }
+  .b-attn { background: #fff4d6; color: #7a5a00; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+  .azioni { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .azioni button { width: auto; flex: 1 1 160px; font-size: 14px; padding: 10px; }
+  .contatto { border: 1px solid #eef1f3; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 14px; }
+  .contatto button { width: auto; padding: 6px 10px; font-size: 13px; margin-top: 6px; }
+  .foto-cartello { width: 100%; border-radius: 8px; margin-top: 8px; }
+  a { color: var(--c); }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.2/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ---------- Azienda: ?az=serena-infissi (default) ----------
+const AZ_ID = (new URLSearchParams(location.search).get("az") || "serena-infissi").replace(/[^a-z0-9-]/gi, "");
+const LS = (k) => `sc_${AZ_ID}_${k}`;
+
+// ---------- Coda offline su IndexedDB ----------
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("segnala-cantiere", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("coda", { keyPath: "clientId" });
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("coda", mode); const s = t.objectStore("coda");
+      const out = fn(s); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(v) { return this.tx("readwrite", s => s.put(v)); },
+  del(k) { return this.tx("readwrite", s => s.delete(k)); },
+  all() { return this.tx("readonly", s => s.getAll()); },
+};
+
+// ---------- Foto: ridimensiona a max 2000px (il testo del cartello deve restare leggibile) ----------
+function compressImage(file, maxSide = 2000, quality = 0.85) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// ---------- Backend (Apps Script). POST text/plain: nessun preflight CORS ----------
+async function api(cfg, azione, dati) {
+  if (!cfg.backendUrl) return demoApi(azione, dati);
+  const r = await fetch(cfg.backendUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione, ...dati }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.errore || "Errore del server");
+  return j;
+}
+// Modalità demo (backendUrl vuoto): salva solo nel telefono
+async function demoApi(azione, dati) {
+  await new Promise(r => setTimeout(r, 400));
+  const k = LS("demo_lista");
+  if (azione === "login") return { ok: true, nome: dati.codice.toUpperCase() === "DEMO" ? "Segnalatore demo" : "Utente " + dati.codice, gestore: dati.codice.toUpperCase() === "DEMO-G" };
+  if (azione.startsWith("pannello")) return demoPannello(azione, dati);
+  if (azione === "segnala") {
+    const l = JSON.parse(localStorage.getItem(k) || "[]");
+    const gia = l.find(x => x.clientId === dati.clientId);
+    if (gia) return { ok: true, id: gia.id };
+    const g = dati.gps;
+    const forseDuplicato = !!g && l.some(x => x.lat != null && distanzaMetri(g.lat, g.lng, x.lat, x.lng) <= 60);
+    l.unshift({ clientId: dati.clientId, id: "C-" + (l.length + 1), data: dati.scattataIl, indirizzo: g ? `${g.lat.toFixed(5)}, ${g.lng.toFixed(5)}` : "posizione sconosciuta", lat: g ? g.lat : null, lng: g ? g.lng : null, stato: "Ricevuto", note: dati.note });
+    localStorage.setItem(k, JSON.stringify(l));
+    return { ok: true, id: l[0].id, forseDuplicato };
+  }
+  if (azione === "mie") return { ok: true, lista: JSON.parse(localStorage.getItem(k) || "[]") };
+  return { ok: false, errore: "azione sconosciuta" };
+}
+
+// Pannello in modalità demo: un cantiere di esempio tenuto in memoria
+const DEMO_P = { "C-DEMO-001": { "ID": "C-DEMO-001", "Data segnalazione": "16/12/2026 17:30", "Segnalatore": "Segnalatore demo", "Comune": "Quartucciu", "Provincia": "CA",
+  "Indirizzo": "Via di prova 1", "Stato": "Da verificare", "Tipo lavori": "Nuovo fabbricato residenziale", "Impresa esecutrice": "Impresa Esempio srl",
+  "Progettista": "Ing. Mario Rossi", "Direttore lavori": "Ing. Mario Rossi", "Committente": "Privato", "Interesse infissi": "alto", "Stato lead": "", "Destinatario": "", "Ruolo destinatario": "", "Email destinatario": "", "Note lead": "", "Duplicato di": "" },
+  "C-DEMO-002": { "ID": "C-DEMO-002", "Data segnalazione": "16/12/2026 18:05", "Segnalatore": "Altro segnalatore", "Comune": "Quartucciu", "Provincia": "CA",
+  "Indirizzo": "Via di prova 3", "Stato": "Da verificare", "Tipo lavori": "Nuovo fabbricato residenziale", "Impresa esecutrice": "Impresa Esempio srl",
+  "Progettista": "Ing. Mario Rossi", "Direttore lavori": "", "Committente": "", "Interesse infissi": "alto", "Stato lead": "", "Destinatario": "", "Ruolo destinatario": "", "Email destinatario": "", "Note lead": "", "Duplicato di": "C-DEMO-001 (35 m)" } };
+const DEMO_C = [{ id: "C-DEMO-001", "Ruolo": "Impresa esecutrice", "Nome": "Impresa Esempio srl", "Email": "info@esempio.it", "Telefono": "070 000000", "Sito": "https://www.esempio.it", "Affidabilità": "alta", "Verificato sul sito": "SI" },
+  { id: "C-DEMO-002", "Ruolo": "Capocantiere", "Nome": "Sig. Esempio", "Telefono": "333 0000000", "Fonte": "segnalatore", "Note": "Scritto da Segnalatore demo sul posto" }];
+const DEMO_S = [{ codice: "DEMO", nome: "Segnalatore demo", telefono: "", email: "", attivo: true, note: "", creato: "16/12/2026", totale: 2, buone: 1, vinte: 0, ultima: "16/12/2026" }];
+const DEMO_K = { def: 10, voci: [{ id: "C-DEMO-001", data: "10/11/2026", codice: "MARAB2", segnalatore: "Mario Esempio", luogo: "Quartucciu CA", stato: "Da pagare", importo: 10, motivo: "", personalizzato: false },
+  { id: "C-DEMO-002", data: "16/12/2026", codice: "MARAB2", segnalatore: "Mario Esempio", luogo: "Quartucciu CA", stato: "In attesa di verifica", importo: 10, motivo: "possibile duplicato da controllare", personalizzato: false }] };
+function demoSegnalatori(azione, d) {
+  if (azione === "pannello_segnalatori") return { ok: true, lista: DEMO_S, bot: "SegnalaCantiereBot", azienda: "demo" };
+  if (azione === "pannello_segnalatore_nuovo") {
+    const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z]/g, "");
+    if (norm(d.nome).length < 2) throw new Error("Scrivi il nome del segnalatore (almeno 2 lettere)");
+    const tn = x => String(x || "").replace(/\D/g, "").replace(/^(0039|39)(?=3\d{8,9}$)/, ""); const tel = tn(d.telefono);
+    const t = DEMO_S.find(s => tel && tn(s.telefono) === tel); if (t) throw new Error(`Questo telefono è già di ${t.nome} (${t.codice})`);
+    const o = DEMO_S.find(s => norm(s.nome) === norm(d.nome)); if (o && !d.forza) throw new Error(`OMONIMO: esiste già un segnalatore di nome ${o.nome} (${o.codice})`);
+    const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let c = (norm(d.nome) + "XXX").slice(0, 3); for (let i = 0; i < 3; i++) c += A[Math.floor(Math.random() * A.length)];
+    DEMO_S.push({ codice: c, nome: d.nome.trim(), telefono: d.telefono, email: d.email, note: d.note, attivo: true, totale: 0, buone: 0, vinte: 0, ultima: "" });
+    return { ok: true, codice: c, nome: d.nome.trim() };
+  }
+  if (azione === "pannello_segnalatore_modifica") { const s = DEMO_S.find(x => x.codice === d.codiceSegnalatore); if ("attivo" in d) s.attivo = d.attivo; return { ok: true }; }
+  if (azione === "pannello_compensi") {
+    const per = {}; DEMO_K.voci.forEach(v => { const p = per[v.codice] || (per[v.codice] = { codice: v.codice, nome: v.segnalatore, attesa: 0, maturazione: 0, daPagare: 0, pagato: 0, respinte: 0, nonDovute: 0 });
+      if (v.stato === "Da pagare") p.daPagare += v.importo; if (v.stato === "Pagato") p.pagato += v.importo; if (v.stato === "In attesa di verifica") p.attesa += v.importo; if (v.stato === "Respinto") p.respinte++; });
+    return { ok: true, default: DEMO_K.def, giorni: 30, segnalatori: Object.values(per), voci: DEMO_K.voci };
+  }
+  if (azione === "pannello_compenso") {
+    [].concat(d.ids || d.id).forEach(id => { const v = DEMO_K.voci.find(x => x.id === id);
+      if (d.op === "paga") { if (v.stato !== "Da pagare") throw new Error(id + ": non è pagabile (" + v.stato + ")"); v.stato = "Pagato"; }
+      if (d.op === "respingi") { v.stato = "Respinto"; v.motivo = d.motivo; }
+      if (d.op === "ripristina") { v.stato = "Da pagare"; v.motivo = ""; }
+      if (d.op === "importo") { v.importo = d.importo === "" ? DEMO_K.def : Number(d.importo); v.personalizzato = d.importo !== ""; } });
+    return { ok: true };
+  }
+  if (azione === "pannello_compenso_default") { DEMO_K.def = Number(d.importo); return { ok: true }; }
+}
+async function demoPannello(azione, d) {
+  if (/segnalator|compens/.test(azione)) return demoSegnalatori(azione, d);
+  if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
+    stati: ["Da leggere", "Da verificare", "Lettura fallita", "Verificato", "Contattato", "Preventivo", "Chiuso vinto", "Chiuso perso"], statiLead: ["Da cercare", "Nessun contatto", "Contatti trovati", "Bozza pronta", "Inviata", "Risposto", "Non interessato", "Email non valida", "Bozza scartata", "Chiuso senza risposta", "Stop"] };
+  if (azione === "pannello_scheda") return { ok: true, campi: DEMO_P[d.id], foto: "", modificabili: Object.keys(DEMO_P[d.id]).filter(k => !["ID", "Data segnalazione", "Segnalatore", "Indirizzo"].includes(k)),
+    contatti: DEMO_C.filter(k => k.id === d.id) };
+  if (azione === "pannello_contatto") {
+    const k = d.contatto;
+    if (!k.telefono && !k.email && !k.sito) throw new Error("Scrivi almeno un telefono o un'email");
+    DEMO_C.push({ id: d.id, "Ruolo": k.ruolo || "Visto sul posto", "Nome": k.nome, "Email": k.email, "Telefono": k.telefono, "Sito": k.sito, "Fonte": "manuale", "Note": "Aggiunto a mano dal pannello" });
+    return { ok: true };
+  }
+  if (azione === "pannello_aggiorna") {
+    const lead = DEMO_P[d.id]["Stato lead"];
+    if (statoDup(d.campi["Duplicato di"]) === "si" && lead && !LEAD_FINITI.includes(lead) && !d.campi["Stato lead"]) d.campi["Stato lead"] = "Stop";
+    Object.assign(DEMO_P[d.id], d.campi); return { ok: true };
+  }
+}
+
+function getGps() {
+  return new Promise((res) => {
+    if (!navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
+      () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  });
+}
+function distanzaMetri(lat1, lng1, lat2, lng2) {
+  const rad = Math.PI / 180, dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(a));
+}
+// Colonna "Duplicato di": "" nessun sospetto · "C-… (40 m)" da controllare · "NO" cantiere diverso · "Confermato: C-…"
+function statoDup(v) {
+  v = String(v || "").trim();
+  if (!v) return "";
+  if (/^no\b/i.test(v)) return "no";
+  if (/^confermato\b/i.test(v)) return "si";
+  return "dubbio";
+}
+const idsDup = v => String(v || "").match(/C-[A-Z0-9]+(?:-[A-Z0-9]+)*/gi) || [];
+// "Sito web o email" in un solo campo: con la @ è un'email, altrimenti un sito
+const sitoOEmail = v => { v = String(v || "").trim(); return v.includes("@") ? { email: v.toLowerCase(), sito: "" } : { email: "", sito: v }; };
+const RE_SITO = /^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i;
+const webValido = v => { v = String(v || "").trim(); return v.includes("@") ? /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) : RE_SITO.test(v); };
+// Solo link http(s): mai "javascript:" o simili, anche se arrivano dal foglio
+const linkSicuro = v => { v = String(v || "").trim(); if (!RE_SITO.test(v)) return ""; return /^https?:\/\//i.test(v) ? v : "https://" + v; };
+const RUOLI = ["Impresa", "Tecnico (ingegnere, architetto, geometra)", "Capocantiere", "Altro"];
+const LEAD_FINITI = ["Stop", "Non interessato", "Chiuso senza risposta", "Email non valida", "Bozza scartata"];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmt = (d) => new Date(d).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+// ---------- Componenti ----------
+function Shot({ label, hint, value, onChange }) {
+  const ref = useRef();
+  const [busy, setBusy] = useState(false);
+  const pick = async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    setBusy(true);
+    try { onChange(await compressImage(f)); } finally { setBusy(false); }
+  };
+  return (
+    <div>
+      <label>{label}</label>
+      <div className="shot" onClick={() => !value && ref.current.click()}>
+        {value ? <>
+          <img src={value} alt={label} />
+          <span className="x" onClick={(e) => { e.stopPropagation(); onChange(null); }}>×</span>
+        </> : <div><span className="big">📷</span>{busy ? "Elaboro la foto…" : hint}</div>}
+      </div>
+      <input ref={ref} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
+    </div>
+  );
+}
+
+function Login({ cfg, onLogin }) {
+  const [codice, setCodice] = useState(() => (new URLSearchParams(location.search).get("c") || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try { const r = await api(cfg, "login", { codice: codice.trim() }); onLogin({ codice: codice.trim().toUpperCase(), nome: r.nome, gestore: !!r.gestore }); }
+    catch (e) { setErr(e.message === "Failed to fetch" ? "Nessuna connessione. Riprova." : e.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Benvenuto</h2>
+      <p style={{ color: "var(--mut)" }}>{cfg.slogan}. Inserisci il codice segnalatore che ti ha dato {cfg.nome}.</p>
+      <label>Codice segnalatore</label>
+      <input value={codice} onChange={e => setCodice(e.target.value)} placeholder="es. GIAN01" autoCapitalize="characters" onKeyDown={e => e.key === "Enter" && codice && go()} />
+      <div style={{ height: 12 }} />
+      <button disabled={!codice || busy} onClick={go}>{busy ? "Verifico…" : "Entra"}</button>
+      {err && <div className="msg err">{err}</div>}
+      {!cfg.backendUrl && <div className="msg info">Modalità prova: usa il codice <b>DEMO</b>.</div>}
+    </div>
+  );
+}
+
+function NuovaSegnalazione({ cfg, user, onQueued }) {
+  const [cartello, setCartello] = useState(null);
+  const [panoramica, setPanoramica] = useState(null);
+  const [note, setNote] = useState("");
+  const recVuoto = { ruolo: RUOLI[0], nome: "", web: "", telefono: "" };
+  const [rec, setRec] = useState(recVuoto);
+  const [nessunRec, setNessunRec] = useState(false);
+  const setR = (k, v) => setRec(r => ({ ...r, [k]: v }));
+  const web = rec.web.trim();
+  const webOk = webValido(web);
+  const telOk = (rec.telefono.match(/\d/g) || []).length >= 6;
+  // Obbligatori: sito o email E telefono, oppure la spunta "nessun recapito visibile"
+  const recOk = nessunRec || (!!web && webOk && telOk);
+  const [gps, setGps] = useState(null);
+  const [gpsState, setGpsState] = useState("cerco");
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const locate = async () => { setGpsState("cerco"); const g = await getGps(); setGps(g); setGpsState(g ? "ok" : "no"); };
+  useEffect(() => { locate(); }, []);
+
+  const invia = async () => {
+    setBusy(true); setMsg(null);
+    const recapito = nessunRec ? null : { ruolo: rec.ruolo, nome: rec.nome.trim(), telefono: rec.telefono.trim(), ...sitoOEmail(rec.web) };
+    const item = { clientId: uid(), codice: user.codice, scattataIl: new Date().toISOString(), gps, note: note.trim(), recapito, fotoCartello: cartello, fotoPanoramica: panoramica };
+    await idb.put(item);
+    try {
+      const r = await api(cfg, "segnala", item);
+      await idb.del(item.clientId);
+      setMsg(r.forseDuplicato
+        ? { t: "info", s: `Segnalazione ${r.id} inviata. Sembra un cantiere già segnalato: lo controlliamo noi. Grazie!` }
+        : { t: "ok", s: `Segnalazione ${r.id} inviata. Grazie!` });
+    } catch (e) {
+      setMsg({ t: "info", s: "Nessuna connessione: la segnalazione è salvata nel telefono e partirà appena torna la rete." });
+    }
+    setCartello(null); setPanoramica(null); setNote(""); setRec(recVuoto); setNessunRec(false); setBusy(false); onQueued();
+  };
+
+  return (
+    <div className="card">
+      <Shot label="1. Cartello di cantiere (obbligatoria)" hint="Tocca per fotografare il cartello. Avvicinati: deve leggersi il testo." value={cartello} onChange={setCartello} />
+      <Shot label="2. Vista del cantiere o striscione (facoltativa)" hint="Tocca per una foto d'insieme o di uno striscione con nome, sito o telefono dell'impresa" value={panoramica} onChange={setPanoramica} />
+      <div style={{ marginTop: 14, padding: 12, background: "#f7f9fa", borderRadius: 10 }}>
+        <b>3. Recapiti visti sul posto</b>
+        <div style={{ fontSize: 13, color: "var(--mut)" }}>Sul cartello, su uno striscione, su un furgone o chiesti al capocantiere. Solo recapiti di lavoro, non di privati.</div>
+        {!nessunRec && <>
+          <div className="grid2">
+            <div><label>Di chi è</label><select value={rec.ruolo} onChange={e => setR("ruolo", e.target.value)}>{RUOLI.map(x => <option key={x}>{x}</option>)}</select></div>
+            <div><label>Nome (facoltativo)</label><input value={rec.nome} onChange={e => setR("nome", e.target.value)} placeholder="es. Edil Rossi srl" /></div>
+            <div><label>Sito web o email *</label><input value={rec.web} onChange={e => setR("web", e.target.value)} placeholder="es. www.edilrossi.it" inputMode="email" autoCapitalize="none" autoCorrect="off" />
+              {web && !webOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Controlla: non sembra un sito o un'email</div>}</div>
+            <div><label>Telefono *</label><input value={rec.telefono} onChange={e => setR("telefono", e.target.value)} placeholder="es. 070 123456" type="tel" inputMode="tel" />
+              {rec.telefono.trim() && !telOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Numero troppo corto</div>}</div>
+          </div>
+        </>}
+        <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--txt)", fontSize: 14, marginTop: 10 }}>
+          <input type="checkbox" checked={nessunRec} onChange={e => setNessunRec(e.target.checked)} style={{ width: "auto" }} />
+          Non c'è nessun sito, email o telefono visibile
+        </label>
+      </div>
+      <label>Note (facoltative)</label>
+      <textarea rows="2" value={note} onChange={e => setNote(e.target.value)} placeholder="es. palazzina 6 appartamenti, al grezzo, ancora senza finestre" />
+      <div className="gps">
+        {gpsState === "cerco" && "📍 Cerco la posizione…"}
+        {gpsState === "ok" && <>📍 Posizione presa (±{gps.acc} m) · <a href={`https://maps.google.com/?q=${gps.lat},${gps.lng}`} target="_blank">vedi</a></>}
+        {gpsState === "no" && <>📍 Posizione non disponibile · <a href="#" onClick={e => { e.preventDefault(); locate(); }}>riprova</a> (puoi scrivere l'indirizzo nelle note)</>}
+      </div>
+      <div style={{ height: 12 }} />
+      <button disabled={!cartello || !recOk || busy} onClick={invia}>{busy ? "Invio…" : "Invia segnalazione"}</button>
+      {cartello && !recOk && <div className="msg info">Per inviare scrivi un sito web o un'email e un telefono, oppure spunta "Non c'è nessun … visibile".</div>}
+      {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
+    </div>
+  );
+}
+
+function MieSegnalazioni({ cfg, user, coda, onRetry, retrying }) {
+  const [lista, setLista] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { api(cfg, "mie", { codice: user.codice }).then(r => setLista(r.lista)).catch(e => setErr("Non riesco a caricare l'elenco (sei offline?).")); }, [coda.length]);
+  return (
+    <>
+      {coda.length > 0 && <div className="card">
+        <b>In attesa di invio: {coda.length}</b>
+        <p style={{ fontSize: 13, color: "var(--mut)" }}>Partono da sole quando torna la connessione.</p>
+        <button className="sec" disabled={retrying} onClick={onRetry}>{retrying ? "Invio…" : "Riprova adesso"}</button>
+      </div>}
+      <div className="card">
+        <b>Le mie segnalazioni</b>
+        {err && <div className="msg err">{err}</div>}
+        {!lista && !err && <p>Carico…</p>}
+        {lista && lista.length === 0 && <p style={{ color: "var(--mut)" }}>Ancora nessuna. Il primo cartello è il più bello!</p>}
+        {lista && lista.map(x => (
+          <div className="item" key={x.id}>
+            <b>{x.id}</b> · {fmt(x.data)} <span className="badge">{x.stato}</span><br />
+            <span style={{ color: "var(--mut)" }}>{x.indirizzo}{x.note ? " · " + x.note : ""}</span>
+            {x.compenso && <><br /><span style={{ fontSize: 13 }}>💶 Compenso: {x.compenso}</span></>}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+
+// ---------- Pannello lead (solo codici gestore) ----------
+const CAMPI_SCHEDA = [
+  ["Cantiere", ["Comune", "Provincia", "Tipo lavori", "Importo lavori", "Permesso di costruire", "Inizio lavori", "Fine lavori prevista"]],
+  ["Persone sul cartello", ["Impresa esecutrice", "Progettista", "Direttore lavori", "Committente", "Proprietà", "Imprese subappaltatrici", "Altri nomi"]],
+  ["Proposta", ["Destinatario", "Ruolo destinatario", "Email destinatario", "Note lead"]],
+];
+function etichettaStato(x) { return statoDup(x.duplicato) === "si" ? "Duplicato" : (x.statoLead || x.stato); }
+function coloreStato(x) {
+  const s = etichettaStato(x);
+  if (s === "Duplicato") return "b-basso";
+  if (["Risposto", "Bozza pronta", "Da verificare", "Nessun contatto", "Email non valida"].includes(s)) return "b-attn";
+  if (["Non interessato", "Chiuso senza risposta", "Stop", "Lettura fallita", "Bozza scartata"].includes(s)) return "b-basso";
+  if (["Inviata", "Contatti trovati", "Verificato"].includes(s)) return "b-alto";
+  return "";
+}
+// Cosa deve fare il gestore adesso, in parole semplici
+function prossimoPasso(x) {
+  const s = x.statoLead;
+  if (statoDup(x.duplicato) === "dubbio") return `Forse è un duplicato di ${idsDup(x.duplicato).join(", ")}: controlla`;
+  if (statoDup(x.duplicato) === "si") return "Duplicato: nessuna proposta";
+  if (x.stato === "Da leggere") return "L'AI sta leggendo il cartello";
+  if (x.stato === "Lettura fallita") return "Lettura fallita: completa i dati a mano";
+  if (x.stato === "Da verificare") return "Controlla i dati e premi Verificato";
+  if (x.stato === "Verificato" && (!s || s === "Da cercare")) return "Ricerca contatti in corso";
+  if (s === "Nessun contatto") return "Scrivi tu un'email destinatario";
+  if (s === "Contatti trovati") return "Proposta in preparazione";
+  if (s === "Bozza pronta") return "Bozza in Gmail: rileggila e inviala";
+  if (s === "Inviata") return `Inviata il ${x.dataInvio}${x.followup ? ` · ${x.followup} follow-up` : ""}`;
+  if (s === "Risposto") return "Ha risposto! Richiama o rispondi";
+  return s || x.stato || "";
+}
+
+function Pannello({ cfg, user }) {
+  const [dati, setDati] = useState(null);
+  const [err, setErr] = useState("");
+  const [filtro, setFiltro] = useState("da fare");
+  const [cerca, setCerca] = useState("");
+  const [aperto, setAperto] = useState(null);
+  const carica = () => { setErr(""); api(cfg, "pannello", { codice: user.codice }).then(setDati).catch(e => setErr(e.message)); };
+  useEffect(carica, []);
+  if (aperto) return <Scheda key={aperto} cfg={cfg} user={user} id={aperto} onApri={setAperto} stati={dati.stati} statiLead={dati.statiLead} onChiudi={(cambiato) => { setAperto(null); if (cambiato) carica(); }} />;
+
+  const daFare = x => statoDup(x.duplicato) === "dubbio" || (statoDup(x.duplicato) !== "si" && (["Da verificare", "Lettura fallita"].includes(x.stato) || ["Nessun contatto", "Bozza pronta", "Risposto", "Email non valida"].includes(x.statoLead)));
+  const filtri = { "da fare": daFare, "in corso": x => !["dubbio", "si"].includes(statoDup(x.duplicato)) && ["Verificato"].includes(x.stato) && ["", "Da cercare", "Contatti trovati", "Inviata"].includes(x.statoLead || ""), "tutti": () => true };
+  const q = cerca.trim().toLowerCase();
+  const lista = dati ? dati.lista.filter(filtri[filtro]).filter(x => !q || JSON.stringify(x).toLowerCase().includes(q)) : [];
+  return (
+    <div className="card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <b>Pannello lead</b>
+        <a href="#" onClick={e => { e.preventDefault(); setDati(null); carica(); }}>↻ Aggiorna</a>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+      {!dati && !err && <p>Carico…</p>}
+      {dati && <>
+        <div className="chips">
+          {Object.keys(filtri).map(f => <span key={f} className={`chip ${filtro === f ? "on" : ""}`} onClick={() => setFiltro(f)}>
+            {f} ({dati.lista.filter(filtri[f]).length})</span>)}
+        </div>
+        <input value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Cerca comune, impresa, ID…" />
+        {lista.length === 0 && <p style={{ color: "var(--mut)" }}>{filtro === "da fare" ? "Niente da fare adesso 👍" : "Nessun cantiere."}</p>}
+        {lista.map(x => (
+          <div className="item lead" key={x.id} onClick={() => setAperto(x.id)}>
+            <b>{x.id}</b> · {x.luogo || "luogo da leggere"} <span className={`badge ${coloreStato(x)}`}>{etichettaStato(x)}</span>
+            {statoDup(x.duplicato) === "dubbio" && <span className="badge b-attn" style={{ marginLeft: 4 }}>duplicato?</span>}
+            {x.interesse && <span className={`badge ${x.interesse === "alto" ? "b-alto" : x.interesse === "basso" ? "b-basso" : ""}`} style={{ marginLeft: 4 }}>interesse {x.interesse}</span>}<br />
+            <span style={{ color: "var(--mut)" }}>{[x.tipo, x.impresa, x.data].filter(Boolean).join(" · ")}</span><br />
+            <span style={{ fontSize: 13 }}>➜ {prossimoPasso(x)}</span>
+          </div>
+        ))}
+      </>}
+    </div>
+  );
+}
+
+function NuovoContatto({ onAggiungi }) {
+  const vuoto = { ruolo: RUOLI[0], nome: "", web: "", telefono: "" };
+  const [aperto, setAperto] = useState(false);
+  const [k, setK] = useState(vuoto);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (c, v) => setK(x => ({ ...x, [c]: v }));
+  if (!aperto) return <button className="sec" style={{ marginTop: 8 }} onClick={() => setAperto(true)}>＋ Aggiungi un contatto a mano</button>;
+  const salva = async () => {
+    setBusy(true); setErr("");
+    try { await onAggiungi({ ruolo: k.ruolo, nome: k.nome.trim(), telefono: k.telefono.trim(), ...sitoOEmail(k.web) }); setK(vuoto); setAperto(false); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="contatto">
+      <div className="grid2">
+        <div><label>Ruolo</label><select value={k.ruolo} onChange={e => set("ruolo", e.target.value)}>{RUOLI.map(x => <option key={x}>{x}</option>)}</select></div>
+        <div><label>Nome</label><input value={k.nome} onChange={e => set("nome", e.target.value)} /></div>
+        <div><label>Sito web o email</label><input value={k.web} onChange={e => set("web", e.target.value)} autoCapitalize="none" />
+          {k.web.trim() && !webValido(k.web) && <div style={{ color: "var(--err)", fontSize: 13 }}>Non sembra un sito o un'email</div>}</div>
+        <div><label>Telefono</label><input value={k.telefono} onChange={e => set("telefono", e.target.value)} type="tel" /></div>
+      </div>
+      <div className="azioni">
+        <button disabled={busy || (!k.web.trim() && !k.telefono.trim()) || (!!k.web.trim() && !webValido(k.web))} onClick={salva}>{busy ? "Salvo…" : "Aggiungi contatto"}</button>
+        <button className="sec" disabled={busy} onClick={() => { setAperto(false); setErr(""); }}>Annulla</button>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+    </div>
+  );
+}
+
+function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
+  const [s, setS] = useState(null);
+  const [mod, setMod] = useState({});
+  const [foto, setFoto] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [cambiato, setCambiato] = useState(false);
+  const carica = () => api(cfg, "pannello_scheda", { codice: user.codice, id }).then(r => { setS(r); setMod({}); }).catch(e => setMsg({ t: "err", s: e.message }));
+  useEffect(() => { carica(); }, [id]);
+  const val = k => mod[k] !== undefined ? mod[k] : (s.campi[k] ?? "");
+  const set = (k, v) => setMod(m => ({ ...m, [k]: v }));
+  const salva = async (extra = {}, ok = "Salvato") => {
+    const campi = { ...mod, ...extra };
+    if (!Object.keys(campi).length) return;
+    setBusy(true); setMsg(null);
+    try { await api(cfg, "pannello_aggiorna", { codice: user.codice, id, campi }); setCambiato(true); await carica(); setMsg({ t: "ok", s: ok }); }
+    catch (e) { setMsg({ t: "err", s: e.message }); }
+    finally { setBusy(false); }
+  };
+  const mostraFoto = async () => {
+    setFoto("…");
+    try { const r = await api(cfg, "pannello_scheda", { codice: user.codice, id, foto: true }); setFoto(r.foto || "nessuna"); } catch (e) { setFoto("nessuna"); }
+  };
+  if (!s) return <div className="card">{msg ? <div className={`msg ${msg.t}`}>{msg.s}</div> : "Carico…"} <p><a href="#" onClick={e => { e.preventDefault(); onChiudi(false); }}>← Indietro</a></p></div>;
+  const c = s.campi;
+  const modificabile = k => s.modificabili.includes(k);
+  const sporco = Object.keys(mod).length > 0;
+  const lead = c["Stato lead"];
+  const dup = statoDup(c["Duplicato di"]);
+  const altri = idsDup(c["Duplicato di"]);
+  const apriAltro = (altro) => { if (!sporco || confirm("Hai modifiche non salvate. Aprire l'altro cantiere lo stesso?")) onApri(altro); };
+  return (
+    <>
+      <div className="card">
+        <a href="#" onClick={e => { e.preventDefault(); if (!sporco || confirm("Hai modifiche non salvate. Uscire lo stesso?")) onChiudi(cambiato); }}>← Elenco</a>
+        <h2 style={{ margin: "8px 0 4px" }}>{c.ID}</h2>
+        <div style={{ color: "var(--mut)", fontSize: 14 }}>
+          {c["Data segnalazione"]} · {c.Segnalatore}<br />
+          {c.Indirizzo} {/^https:\/\//.test(c.Mappa) && <a href={c.Mappa} target="_blank" rel="noopener noreferrer">mappa</a>} {/^https:\/\//.test(c["Cartella Drive"]) && <> · <a href={c["Cartella Drive"]} target="_blank" rel="noopener noreferrer">cartella Drive</a></>}
+        </div>
+        {dup === "dubbio" && <div className="msg" style={{ background: "#fff4d6", color: "#7a5a00" }}>
+          <b>Forse è un duplicato</b> di {altri.map((a, i) => <span key={a}>{i ? ", " : ""}<a href="#" onClick={e => { e.preventDefault(); apriAltro(a); }}>{a}</a></span>)}
+          <span style={{ fontSize: 13 }}> ({c["Duplicato di"]})</span>.<br />
+          Confronta le foto. Finché non decidi, per questo cantiere non parte la ricerca contatti.
+          <div className="azioni">
+            <button disabled={busy} onClick={() => salva({ "Duplicato di": "Confermato: " + altri.join(", ") }, "Segnato come duplicato: nessuna proposta partirà")}>Sì, è lo stesso cantiere</button>
+            <button className="sec" disabled={busy} onClick={() => salva({ "Duplicato di": "NO" }, "Ok, è un cantiere diverso: procede normalmente")}>No, è un cantiere diverso</button>
+          </div>
+        </div>}
+        {dup === "si" && <div className="msg err">Duplicato confermato di {altri.map((a, i) => <span key={a}>{i ? ", " : ""}<a href="#" onClick={e => { e.preventDefault(); apriAltro(a); }}>{a}</a></span>)}: nessuna proposta partirà.
+          {c["Bozza ID"] && " C'è ancora una bozza in Gmail: cancellala lì."}
+          {" "}<a href="#" onClick={e => { e.preventDefault(); salva({ "Duplicato di": "NO" }, "Ripristinato: è un cantiere diverso"); }}>Annulla: non è un duplicato</a></div>}
+        {c["Note segnalatore"] && <div className="msg info">Nota del segnalatore: {c["Note segnalatore"]}</div>}
+        {(c["Motivo interesse"] || c["Note lettura AI"]) && <div style={{ fontSize: 13, marginTop: 8 }}>
+          <b>AI:</b> interesse {c["Interesse infissi"] || "?"}{c["Motivo interesse"] ? ` – ${c["Motivo interesse"]}` : ""}. {c["Note lettura AI"]} {c["Affidabilità lettura"] && `(affidabilità ${c["Affidabilità lettura"]})`}
+        </div>}
+        {!foto && <div style={{ marginTop: 10 }}><button className="sec" onClick={mostraFoto}>📷 Mostra la foto del cartello</button></div>}
+        {foto === "…" && <p>Carico la foto…</p>}
+        {foto === "nessuna" && <p style={{ color: "var(--mut)" }}>Foto non disponibile.</p>}
+        {foto.startsWith("data:") && <img className="foto-cartello" src={foto} alt="cartello" />}
+
+        <div className="azioni">
+          {c.Stato !== "Verificato" && dup !== "si" && <button disabled={busy} onClick={() => salva({ Stato: "Verificato" }, dup === "dubbio" ? "Verificato. La ricerca contatti parte quando decidi se è un duplicato" : "Verificato: entro 15 minuti parte la ricerca contatti")}>✓ Dati giusti: Verificato</button>}
+          {["Nessun contatto", "Email non valida", "Bozza scartata"].includes(lead) && <button className="sec" disabled={busy} onClick={() => salva({ "Stato lead": "Da cercare" }, "Ricerca contatti ripartirà al prossimo giro")}>↻ Rifai ricerca contatti</button>}
+          {lead && !["Stop", "Non interessato", "Chiuso senza risposta"].includes(lead) && <button className="sec" disabled={busy} onClick={() => confirm("Fermare questo lead? Niente più proposte né follow-up.") && salva({ "Stato lead": "Stop" }, "Lead fermato")}>■ Ferma il lead</button>}
+        </div>
+        {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
+      </div>
+
+      <div className="card">
+        <div className="grid2">
+          <div><label>Stato cantiere</label>
+            <select value={val("Stato")} onChange={e => set("Stato", e.target.value)}>{[...new Set([val("Stato"), ...stati])].map(x => <option key={x}>{x}</option>)}</select></div>
+          <div><label>Stato lead</label>
+            <select value={val("Stato lead")} onChange={e => set("Stato lead", e.target.value)}>{["", ...statiLead].map(x => <option key={x} value={x}>{x || "—"}</option>)}</select></div>
+        </div>
+        {CAMPI_SCHEDA.map(([titolo, campi]) => (
+          <div key={titolo}>
+            <h3 style={{ marginBottom: 0 }}>{titolo}</h3>
+            <div className="grid2">
+              {campi.map(k => <div key={k}><label>{k}</label>
+                {k === "Note lead" ? <textarea rows="2" value={val(k)} disabled={!modificabile(k)} onChange={e => set(k, e.target.value)} />
+                  : <input value={val(k)} disabled={!modificabile(k)} onChange={e => set(k, e.target.value)} type={k === "Email destinatario" ? "email" : "text"} />}
+              </div>)}
+            </div>
+          </div>
+        ))}
+        {(c["Data invio"] || c["Oggetto email"]) && <p style={{ fontSize: 13, color: "var(--mut)" }}>
+          {c["Oggetto email"] && <>Oggetto: {c["Oggetto email"]}<br /></>}
+          {c["Data invio"] && <>Inviata il {c["Data invio"]} · follow-up {c["N. follow-up"] || 0} · ultimo invio {c["Ultimo invio"]}</>}
+        </p>}
+        <div style={{ height: 12 }} />
+        <button disabled={!sporco || busy} onClick={() => salva()}>{busy ? "Salvo…" : "Salva modifiche"}</button>
+      </div>
+
+      <div className="card">
+        <b>Contatti trovati ({s.contatti.length})</b>
+        {s.contatti.length === 0 && <p style={{ color: "var(--mut)" }}>Ancora nessuno. La ricerca parte dopo "Verificato".</p>}
+        {s.contatti.map((k, i) => (
+          <div className="contatto" key={i}>
+            <b>{k.Nome}</b> <span className="badge">{k.Ruolo}</span> {k["Verificato sul sito"] === "SI" && <span className="badge b-alto">email vista sul sito</span>}
+            {{ segnalatore: "scritto dal segnalatore", cartello: "letto nella foto", manuale: "aggiunto a mano" }[k.Fonte] && <span className="badge b-attn" style={{ marginLeft: 4 }}>{{ segnalatore: "scritto dal segnalatore", cartello: "letto nella foto", manuale: "aggiunto a mano" }[k.Fonte]}</span>}<br />
+            {k.Email && <>✉ <a href={`mailto:${k.Email}`}>{k.Email}</a> </>}
+            {k.Telefono && <>☎ <a href={`tel:${k.Telefono}`}>{k.Telefono}</a> </>}
+            {k.PEC && <span style={{ color: "var(--mut)" }}>PEC {k.PEC} </span>}
+            {linkSicuro(k.Sito) ? <a href={linkSicuro(k.Sito)} target="_blank" rel="noopener noreferrer">sito</a> : k.Sito ? <span style={{ color: "var(--mut)" }}>sito {k.Sito} </span> : null}
+            {k.Note && <div style={{ fontSize: 13, color: "var(--mut)" }}>{k.Note}</div>}
+            {k.Email && k.Email !== val("Email destinatario") && !c["Bozza ID"] &&
+              <button className="sec" onClick={() => setMod(m => ({ ...m, "Destinatario": k.Nome, "Ruolo destinatario": k.Ruolo, "Email destinatario": k.Email }))}>Scrivi a questo contatto</button>}
+          </div>
+        ))}
+        {c["Bozza ID"] && <p style={{ fontSize: 13 }}>C'è una bozza in Gmail: per cambiare destinatario modificala o cancellala lì.</p>}
+        <NuovoContatto onAggiungi={async (k) => { await api(cfg, "pannello_contatto", { codice: user.codice, id, contatto: k }); await carica(); }} />
+      </div>
+    </>
+  );
+}
+
+// ---------- Segnalatori e compensi (pannello gestore) ----------
+const euro = v => (Number(v) || 0).toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+function linkApp(codice) { return `${location.origin}${location.pathname}?az=${AZ_ID}&c=${encodeURIComponent(codice)}`; }
+function testoInvito(cfg, s, bot) {
+  return `Ciao ${s.nome}! Ecco come segnalare i cantieri a ${cfg.nome}.\n\n` +
+    `Il tuo codice personale: ${s.codice}\n\n` +
+    `• Dal telefono: ${linkApp(s.codice)}\n` +
+    (bot ? `• Da Telegram: https://t.me/${bot} (scrivi /start e poi il codice)\n` : "") +
+    `\nFotografa il cartello di cantiere, scrivi i recapiti che vedi e invia con la posizione. Grazie!`;
+}
+function Invito({ cfg, s, bot, onChiudi }) {
+  const t = testoInvito(cfg, s, bot);
+  const [copiato, setCopiato] = useState(false);
+  const tel = String(s.telefono || "").replace(/\D/g, "").replace(/^(?=3\d{8,9}$)/, "39");
+  return (
+    <div className="contatto">
+      <b>Messaggio di invito per {s.nome}</b>
+      <textarea readOnly value={t} rows={8} style={{ width: "100%", fontSize: 13, marginTop: 6 }} />
+      <div className="azioni">
+        <button onClick={() => navigator.clipboard.writeText(t).then(() => setCopiato(true))}>{copiato ? "Copiato ✓" : "Copia"}</button>
+        <button className="sec" onClick={() => window.open(`https://wa.me/${tel}?text=${encodeURIComponent(t)}`, "_blank")}>WhatsApp</button>
+        {onChiudi && <button className="sec" onClick={onChiudi}>Chiudi</button>}
+      </div>
+    </div>
+  );
+}
+function Segnalatori({ cfg, user }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [k, setK] = useState({ nome: "", telefono: "", email: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [omonimo, setOmonimo] = useState("");
+  const [invito, setInvito] = useState(null);
+  const [soloAttivi, setSoloAttivi] = useState(true);
+  const carica = () => api(cfg, "pannello_segnalatori", { codice: user.codice }).then(setD).catch(e => setErr(e.message));
+  useEffect(() => { carica(); }, []);
+  const set = (c, v) => { setK(x => ({ ...x, [c]: v })); setOmonimo(""); };
+  const telOk = !k.telefono.trim() || /^[+\d][\d .\/-]{5,}$/.test(k.telefono.trim()) && k.telefono.replace(/\D/g, "").length <= 15;
+  const emailOk = !k.email.trim() || /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(k.email.trim());
+  const valido = k.nome.trim().replace(/[^a-zà-ü]/gi, "").length >= 2 && telOk && emailOk;
+  const crea = async (forza) => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api(cfg, "pannello_segnalatore_nuovo", { codice: user.codice, ...k, forza: !!forza });
+      setInvito({ codice: r.codice, nome: k.nome.trim(), telefono: k.telefono });
+      setMsg({ t: "ok", s: `Creato: ${k.nome.trim()} con codice ${r.codice}` });
+      setK({ nome: "", telefono: "", email: "", note: "" }); setOmonimo(""); carica();
+    } catch (e) {
+      if (e.message.startsWith("OMONIMO")) setOmonimo(e.message.replace("OMONIMO: ", ""));
+      else setMsg({ t: "err", s: e.message });
+    } finally { setBusy(false); }
+  };
+  const attiva = async (s, attivo) => {
+    if (!attivo && !confirm(`Disattivare ${s.nome} (${s.codice})? Non potrà più inviare segnalazioni; quelle già fatte restano.`)) return;
+    try { await api(cfg, "pannello_segnalatore_modifica", { codice: user.codice, codiceSegnalatore: s.codice, attivo }); carica(); }
+    catch (e) { setMsg({ t: "err", s: e.message }); }
+  };
+  const lista = d ? d.lista.filter(s => !soloAttivi || s.attivo) : [];
+  return (
+    <div className="card">
+      <b>Nuovo segnalatore</b>
+      <div className="grid2">
+        <div><label>Nome e cognome *</label><input value={k.nome} onChange={e => set("nome", e.target.value)} /></div>
+        <div><label>Telefono</label><input value={k.telefono} onChange={e => set("telefono", e.target.value)} type="tel" />
+          {!telOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Telefono non valido</div>}</div>
+        <div><label>Email</label><input value={k.email} onChange={e => set("email", e.target.value)} autoCapitalize="none" />
+          {!emailOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Email non valida</div>}</div>
+        <div><label>Note</label><input value={k.note} onChange={e => set("note", e.target.value)} placeholder="es. elettricista, zona Quartu" /></div>
+      </div>
+      <p style={{ fontSize: 13, color: "var(--mut)" }}>Il codice viene creato in automatico (3 lettere del nome + 3 caratteri). Telefono ed email non possono essere già di un altro segnalatore.</p>
+      {omonimo ? <div className="msg info">Esiste già {omonimo}. È un'altra persona?
+          <div className="azioni"><button disabled={busy} onClick={() => crea(true)}>Sì, crea comunque</button><button className="sec" onClick={() => setOmonimo("")}>No, annulla</button></div></div>
+        : <button disabled={!valido || busy} onClick={() => crea(false)}>{busy ? "Creo…" : "Crea segnalatore"}</button>}
+      {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
+      {invito && d && <Invito cfg={cfg} s={invito} bot={d.bot} onChiudi={() => setInvito(null)} />}
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 18 }}>
+        <b>Segnalatori {d ? `(${d.lista.filter(s => s.attivo).length} attivi)` : ""}</b>
+        <label style={{ fontSize: 13, margin: 0 }}><input type="checkbox" style={{ width: "auto" }} checked={soloAttivi} onChange={e => setSoloAttivi(e.target.checked)} /> solo attivi</label>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+      {!d && !err && <p>Carico…</p>}
+      {lista.map(s => (
+        <div className="item" key={s.codice}>
+          <b>{s.nome}</b> · <code>{s.codice}</code> <span className={`badge ${s.attivo ? "b-alto" : "b-basso"}`}>{s.attivo ? "attivo" : "disattivato"}</span><br />
+          <span style={{ color: "var(--mut)" }}>{[s.telefono, s.email, s.note].filter(Boolean).join(" · ")}</span><br />
+          <span style={{ fontSize: 13 }}>Segnalazioni: {s.totale} · buone: {s.buone}{s.vinte ? ` · lavori vinti: ${s.vinte}` : ""}{s.ultima ? ` · ultima ${s.ultima}` : ""}</span>
+          <div className="azioni">
+            <button className="sec" onClick={() => setInvito(s)}>Invito</button>
+            <button className="sec" onClick={() => attiva(s, !s.attivo)}>{s.attivo ? "Disattiva" : "Riattiva"}</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+const COLORE_COMPENSO = { "Da pagare": "b-attn", "Pagato": "b-alto", "Respinto": "b-basso", "Non dovuto": "b-basso" };
+function Compensi({ cfg, user }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [filtro, setFiltro] = useState("Da pagare");
+  const [def, setDef] = useState("");
+  const carica = () => api(cfg, "pannello_compensi", { codice: user.codice }).then(r => { setD(r); setDef(String(r.default)); }).catch(e => setErr(e.message));
+  useEffect(() => { carica(); }, []);
+  const op = async (dati, ok) => {
+    setMsg(null);
+    try { await api(cfg, "pannello_compenso", { codice: user.codice, ...dati }); setMsg({ t: "ok", s: ok }); carica(); }
+    catch (e) { setMsg({ t: "err", s: e.message }); }
+  };
+  const salvaDef = async () => {
+    try { await api(cfg, "pannello_compenso_default", { codice: user.codice, importo: def }); setMsg({ t: "ok", s: "Compenso di base aggiornato" }); carica(); }
+    catch (e) { setMsg({ t: "err", s: e.message }); }
+  };
+  if (err) return <div className="card msg err">{err}</div>;
+  if (!d) return <div className="card"><p>Carico…</p></div>;
+  const stati = ["Da pagare", "In maturazione", "In attesa di verifica", "Pagato", "Respinto", "Non dovuto"];
+  const voci = d.voci.filter(v => filtro === "tutte" || v.stato === filtro);
+  return (
+    <div className="card">
+      <b>Compensi ai segnalatori</b>
+      <p style={{ fontSize: 13, color: "var(--mut)" }}>Una segnalazione si paga se il cantiere è verificato, non è un duplicato e sono passati {d.giorni} giorni dalla segnalazione. Qui si tiene solo il conto: il pagamento lo fai tu.</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
+        <div style={{ flex: 1 }}><label>Compenso di base (€)</label><input value={def} onChange={e => setDef(e.target.value)} inputMode="decimal" /></div>
+        <button style={{ width: "auto" }} className="sec" disabled={def === String(d.default)} onClick={salvaDef}>Salva</button>
+      </div>
+      {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
+      <b style={{ display: "block", marginTop: 14 }}>Per segnalatore</b>
+      {d.segnalatori.length === 0 && <p style={{ color: "var(--mut)" }}>Ancora nessuna segnalazione da compensare.</p>}
+      {d.segnalatori.map(s => {
+        const pagabili = d.voci.filter(v => v.codice === s.codice && v.stato === "Da pagare");
+        return (
+          <div className="item" key={s.codice}>
+            <b>{s.nome}</b> <code>{s.codice}</code><br />
+            <span style={{ fontSize: 13 }}>Da pagare <b>{euro(s.daPagare)}</b> · in maturazione {euro(s.maturazione)} · da verificare {euro(s.attesa)} · già pagato {euro(s.pagato)}{s.respinte ? ` · respinte ${s.respinte}` : ""}</span>
+            {pagabili.length > 0 && <div className="azioni"><button onClick={() => confirm(`Segnare come pagati ${euro(s.daPagare)} a ${s.nome} (${pagabili.length} segnalazioni)?`) && op({ op: "paga", ids: pagabili.map(v => v.id) }, `Pagati ${euro(s.daPagare)} a ${s.nome}`)}>Segna pagato {euro(s.daPagare)}</button></div>}
+          </div>
+        );
+      })}
+      <b style={{ display: "block", marginTop: 14 }}>Segnalazioni</b>
+      <div className="chips">
+        {stati.concat(["tutte"]).map(f => <span key={f} className={`chip ${filtro === f ? "on" : ""}`} onClick={() => setFiltro(f)}>{f} ({f === "tutte" ? d.voci.length : d.voci.filter(v => v.stato === f).length})</span>)}
+      </div>
+      {voci.length === 0 && <p style={{ color: "var(--mut)" }}>Nessuna.</p>}
+      {voci.map(v => (
+        <div className="item" key={v.id}>
+          <b>{v.id}</b> · {v.luogo || "luogo da leggere"} · {v.segnalatore} <span className={`badge ${COLORE_COMPENSO[v.stato] || ""}`}>{v.stato}</span> <b>{euro(v.importo)}</b>{v.personalizzato ? " (personalizzato)" : ""}<br />
+          <span style={{ color: "var(--mut)", fontSize: 13 }}>{v.data}{v.motivo ? " · " + v.motivo : ""}</span>
+          <div className="azioni">
+            {v.stato === "Da pagare" && <button onClick={() => op({ op: "paga", id: v.id }, `${v.id} segnata come pagata`)}>Segna pagata</button>}
+            {!["Pagato", "Respinto"].includes(v.stato) && <button className="sec" onClick={() => { const m = prompt("Perché non viene pagata? (lo vede anche il segnalatore)"); if (m) op({ op: "respingi", id: v.id, motivo: m }, `${v.id} respinta`); }}>Respingi</button>}
+            {v.stato !== "Pagato" && <button className="sec" onClick={() => { const m = prompt(`Importo per ${v.id} in € (vuoto = base ${d.default} €)`, v.personalizzato ? String(v.importo) : ""); if (m !== null) op({ op: "importo", id: v.id, importo: m.trim() }, `Importo di ${v.id} aggiornato`); }}>Cambia importo</button>}
+            {v.stato === "Respinto" && <button className="sec" onClick={() => op({ op: "ripristina", id: v.id }, `${v.id} ripristinata`)}>Ripristina</button>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+function PannelloGestore({ cfg, user }) {
+  const [vista, setVista] = useState("cantieri");
+  return (
+    <>
+      <div className="chips" style={{ marginTop: 0 }}>
+        {[["cantieri", "Cantieri"], ["segnalatori", "Segnalatori"], ["compensi", "Compensi"]].map(([k, t]) =>
+          <span key={k} className={`chip ${vista === k ? "on" : ""}`} onClick={() => setVista(k)}>{t}</span>)}
+      </div>
+      {vista === "cantieri" ? <Pannello cfg={cfg} user={user} /> : vista === "segnalatori" ? <Segnalatori cfg={cfg} user={user} /> : <Compensi cfg={cfg} user={user} />}
+    </>
+  );
+}
+
+function App() {
+  const [cfg, setCfg] = useState(null);
+  const [cfgErr, setCfgErr] = useState("");
+  const [user, setUser] = useState(() => JSON.parse(localStorage.getItem(LS("utente")) || "null"));
+  const [tab, setTab] = useState("nuova");
+  const [coda, setCoda] = useState([]);
+  const [retrying, setRetrying] = useState(false);
+
+  useEffect(() => {
+    fetch(`aziende/${AZ_ID}.json`, { cache: "no-cache" }).then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(c => { setCfg(c); document.title = `Segnala cantiere · ${c.nome}`; document.documentElement.style.setProperty("--c", c.colore || "#1f6f8b"); })
+      .catch(() => setCfgErr(`Azienda "${AZ_ID}" non configurata.`));
+  }, []);
+
+  const refreshCoda = async () => setCoda(await idb.all());
+  const flush = async () => {
+    if (!cfg || retrying) return;
+    setRetrying(true);
+    for (const item of await idb.all()) {
+      try { await api(cfg, "segnala", item); await idb.del(item.clientId); } catch (e) { break; }
+    }
+    await refreshCoda(); setRetrying(false);
+  };
+  useEffect(() => { refreshCoda(); }, []);
+  useEffect(() => { if (cfg && user) { flush(); window.addEventListener("online", flush); return () => window.removeEventListener("online", flush); } }, [cfg, user]);
+
+  const login = (u) => { localStorage.setItem(LS("utente"), JSON.stringify(u)); setUser(u); };
+  const logout = () => { if (confirm("Vuoi uscire? Le segnalazioni non inviate restano nel telefono.")) { localStorage.removeItem(LS("utente")); setUser(null); } };
+
+  if (cfgErr) return <main><div className="card msg err">{cfgErr}</div></main>;
+  if (!cfg) return <main><p>Carico…</p></main>;
+  return (
+    <>
+      <header>
+        {cfg.logo && <img src={cfg.logo} alt={cfg.nome} />}
+        <div><h1>Segnala cantiere</h1><small>{cfg.nome}{user ? ` · ${user.nome}` : ""}</small></div>
+      </header>
+      {!cfg.backendUrl && <div className="demo">Modalità prova: i dati restano solo su questo telefono</div>}
+      <main className={tab === "pannello" ? "largo" : ""}>
+        {!user ? <Login cfg={cfg} onLogin={login} /> : <>
+          <div className="tabs">
+            <button className={tab === "nuova" ? "" : "sec"} onClick={() => setTab("nuova")}>Nuova</button>
+            <button className={tab === "mie" ? "" : "sec"} onClick={() => setTab("mie")}>Le mie {coda.length ? `(${coda.length} in coda)` : ""}</button>
+            {user.gestore && <button className={tab === "pannello" ? "" : "sec"} onClick={() => setTab("pannello")}>Pannello</button>}
+          </div>
+          {tab === "nuova" ? <NuovaSegnalazione cfg={cfg} user={user} onQueued={refreshCoda} />
+            : tab === "pannello" && user.gestore ? <PannelloGestore cfg={cfg} user={user} />
+            : <MieSegnalazioni cfg={cfg} user={user} coda={coda} onRetry={flush} retrying={retrying} />}
+          <p style={{ textAlign: "center", fontSize: 13 }}><a href="#" onClick={e => { e.preventDefault(); logout(); }}>Esci ({user.codice})</a></p>
+        </>}
+      </main>
+    </>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

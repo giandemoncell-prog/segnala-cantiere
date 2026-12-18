@@ -1,0 +1,10 @@
+{
+  "id": "serena-infissi",
+  "nome": "Serena Infissi",
+  "slogan": "Segnala un cantiere, noi pensiamo agli infissi",
+  "logo": "aziende/serena-infissi-logo.gif",
+  "colore": "#b3262c",
+  "settore": "infissi",
+  "prodotti": ["Finestre", "Porte interne", "Porte blindate", "Avvolgibili e motori", "Zanzariere", "Cassonetti", "Vetrate"],
+  "backendUrl": "https://script.google.com/macros/s/AKfycbzDY__P16T2UTaOVUUjymtWHWCi6v7vHPKszdmIj4YcO1PQ7LsRD3dom_uUaZ-Fc5KZ/exec"
+}
