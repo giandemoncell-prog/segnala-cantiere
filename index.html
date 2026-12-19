@@ -147,6 +147,8 @@ const DEMO_P = { "C-DEMO-001": { "ID": "C-DEMO-001", "Data segnalazione": "16/12
   "Progettista": "Ing. Mario Rossi", "Direttore lavori": "", "Committente": "", "Interesse infissi": "alto", "Stato lead": "", "Destinatario": "", "Ruolo destinatario": "", "Email destinatario": "", "Note lead": "", "Duplicato di": "C-DEMO-001 (35 m)" } };
 const DEMO_C = [{ id: "C-DEMO-001", "Ruolo": "Impresa esecutrice", "Nome": "Impresa Esempio srl", "Email": "info@esempio.it", "Telefono": "070 000000", "Sito": "https://www.esempio.it", "Affidabilità": "alta", "Verificato sul sito": "SI" },
   { id: "C-DEMO-002", "Ruolo": "Capocantiere", "Nome": "Sig. Esempio", "Telefono": "333 0000000", "Fonte": "segnalatore", "Note": "Scritto da Segnalatore demo sul posto" }];
+const DEMO_R = [{ id: "R-0001", nome: "Impresa Esempio srl", piva: "", email: "info@esempio.it", pec: "", telefono: "070 000000", bloccato: false, motivo: "", dal: "", cantieri: ["C-DEMO-001"] }];
+const DEMO_PRIO = { "C-DEMO-001": { punti: 85, livello: "alta", motivi: ["tipo di lavori adatto"] }, "C-DEMO-002": { punti: 60, livello: "media", motivi: ["tipo di lavori adatto"] } };
 const DEMO_S = [{ codice: "DEMO", nome: "Segnalatore demo", telefono: "", email: "", attivo: true, note: "", creato: "16/12/2026", totale: 2, buone: 1, vinte: 0, ultima: "16/12/2026" }];
 const DEMO_K = { def: 10, voci: [{ id: "C-DEMO-001", data: "10/11/2026", codice: "MARAB2", segnalatore: "Mario Esempio", luogo: "Quartucciu CA", stato: "Da pagare", importo: 10, motivo: "", personalizzato: false },
   { id: "C-DEMO-002", data: "16/12/2026", codice: "MARAB2", segnalatore: "Mario Esempio", luogo: "Quartucciu CA", stato: "In attesa di verifica", importo: 10, motivo: "possibile duplicato da controllare", personalizzato: false }] };
@@ -180,14 +182,16 @@ function demoSegnalatori(azione, d) {
 }
 async function demoPannello(azione, d) {
   if (/segnalator|compens/.test(azione)) return demoSegnalatori(azione, d);
-  if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
+  if (azione === "pannello_rubrica") return { ok: true, lista: DEMO_R.map(o => ({ ...o })) };
+  if (azione === "pannello_rubrica_blocca") { const o = DEMO_R.find(x => x.id === d.id); o.bloccato = d.blocca; o.motivo = d.motivo || ""; o.dal = d.blocca ? "oggi" : ""; return { ok: true }; }
+  if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ priorita: DEMO_PRIO[r.ID], avviso: "", id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
     stati: ["Da leggere", "Da verificare", "Lettura fallita", "Verificato", "Contattato", "Preventivo", "Chiuso vinto", "Chiuso perso"], statiLead: ["Da cercare", "Nessun contatto", "Contatti trovati", "Bozza pronta", "Inviata", "Risposto", "Non interessato", "Email non valida", "Bozza scartata", "Chiuso senza risposta", "Stop"] };
-  if (azione === "pannello_scheda") return { ok: true, campi: DEMO_P[d.id], foto: "", modificabili: Object.keys(DEMO_P[d.id]).filter(k => !["ID", "Data segnalazione", "Segnalatore", "Indirizzo"].includes(k)),
+  if (azione === "pannello_scheda") return { ok: true, campi: DEMO_P[d.id], priorita: DEMO_PRIO[d.id], avviso: "", foto: "", modificabili: Object.keys(DEMO_P[d.id]).filter(k => !["ID", "Data segnalazione", "Segnalatore"].includes(k)).concat("Origine dati"),
     contatti: DEMO_C.filter(k => k.id === d.id) };
   if (azione === "pannello_contatto") {
     const k = d.contatto;
-    if (!k.telefono && !k.email && !k.sito) throw new Error("Scrivi almeno un telefono o un'email");
-    DEMO_C.push({ id: d.id, "Ruolo": k.ruolo || "Visto sul posto", "Nome": k.nome, "Email": k.email, "Telefono": k.telefono, "Sito": k.sito, "Fonte": "manuale", "Note": "Aggiunto a mano dal pannello" });
+    if (!k.telefono && !k.email && !k.sito && !k.pec) throw new Error("Scrivi almeno un telefono, un'email, una PEC o un sito");
+    DEMO_C.push({ id: d.id, "Ruolo": k.ruolo || "Visto sul posto", "Nome": k.nome, "Email": k.email, "Telefono": k.telefono, "Sito": k.sito, "PEC": k.pec, "P.IVA": k.piva, "Indirizzo": k.indirizzo, "Fonte": "manuale", "Note": "Aggiunto a mano dal pannello" });
     return { ok: true };
   }
   if (azione === "pannello_aggiorna") {
@@ -384,10 +388,12 @@ function MieSegnalazioni({ cfg, user, coda, onRetry, retrying }) {
 
 // ---------- Pannello lead (solo codici gestore) ----------
 const CAMPI_SCHEDA = [
-  ["Cantiere", ["Comune", "Provincia", "Tipo lavori", "Importo lavori", "Permesso di costruire", "Inizio lavori", "Fine lavori prevista"]],
+  ["Cantiere", ["Origine dati", "Indirizzo", "Comune", "Provincia", "Tipo lavori", "Importo lavori", "Permesso di costruire", "Inizio lavori", "Fine lavori prevista"]],
   ["Persone sul cartello", ["Impresa esecutrice", "Progettista", "Direttore lavori", "Committente", "Proprietà", "Imprese subappaltatrici", "Altri nomi"]],
   ["Proposta", ["Destinatario", "Ruolo destinatario", "Email destinatario", "Note lead"]],
 ];
+const ORIGINI = ["", "Cartello", "Striscione", "Altro"];
+const COLORE_PRIORITA = { alta: "b-alto", media: "b-attn", bassa: "b-basso" };
 function etichettaStato(x) { return statoDup(x.duplicato) === "si" ? "Duplicato" : (x.statoLead || x.stato); }
 function coloreStato(x) {
   const s = etichettaStato(x);
@@ -402,6 +408,7 @@ function prossimoPasso(x) {
   const s = x.statoLead;
   if (statoDup(x.duplicato) === "dubbio") return `Forse è un duplicato di ${idsDup(x.duplicato).join(", ")}: controlla`;
   if (statoDup(x.duplicato) === "si") return "Duplicato: nessuna proposta";
+  if (x.avviso) return "Destinatario da cambiare: " + x.avviso;
   if (x.stato === "Da leggere") return "L'AI sta leggendo il cartello";
   if (x.stato === "Lettura fallita") return "Lettura fallita: completa i dati a mano";
   if (x.stato === "Da verificare") return "Controlla i dati e premi Verificato";
@@ -419,15 +426,18 @@ function Pannello({ cfg, user }) {
   const [err, setErr] = useState("");
   const [filtro, setFiltro] = useState("da fare");
   const [cerca, setCerca] = useState("");
+  const [ordine, setOrdine] = useState("priorità");
   const [aperto, setAperto] = useState(null);
   const carica = () => { setErr(""); api(cfg, "pannello", { codice: user.codice }).then(setDati).catch(e => setErr(e.message)); };
   useEffect(carica, []);
   if (aperto) return <Scheda key={aperto} cfg={cfg} user={user} id={aperto} onApri={setAperto} stati={dati.stati} statiLead={dati.statiLead} onChiudi={(cambiato) => { setAperto(null); if (cambiato) carica(); }} />;
 
-  const daFare = x => statoDup(x.duplicato) === "dubbio" || (statoDup(x.duplicato) !== "si" && (["Da verificare", "Lettura fallita"].includes(x.stato) || ["Nessun contatto", "Bozza pronta", "Risposto", "Email non valida"].includes(x.statoLead)));
+  const daFare = x => statoDup(x.duplicato) === "dubbio" || (statoDup(x.duplicato) !== "si" && (!!x.avviso || ["Da verificare", "Lettura fallita"].includes(x.stato) || ["Nessun contatto", "Bozza pronta", "Risposto", "Email non valida"].includes(x.statoLead)));
   const filtri = { "da fare": daFare, "in corso": x => !["dubbio", "si"].includes(statoDup(x.duplicato)) && ["Verificato"].includes(x.stato) && ["", "Da cercare", "Contatti trovati", "Inviata"].includes(x.statoLead || ""), "tutti": () => true };
   const q = cerca.trim().toLowerCase();
   const lista = dati ? dati.lista.filter(filtri[filtro]).filter(x => !q || JSON.stringify(x).toLowerCase().includes(q)) : [];
+  const punti = x => x.priorita ? x.priorita.punti : -1;
+  if (ordine === "priorità") lista.sort((a, b) => punti(b) - punti(a)); // a parità resta l'ordine per data
   return (
     <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -442,12 +452,16 @@ function Pannello({ cfg, user }) {
             {f} ({dati.lista.filter(filtri[f]).length})</span>)}
         </div>
         <input value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Cerca comune, impresa, ID…" />
+        <div className="chips">
+          {["priorità", "data"].map(o => <span key={o} className={`chip ${ordine === o ? "on" : ""}`} onClick={() => setOrdine(o)}>ordina per {o}</span>)}
+        </div>
         {lista.length === 0 && <p style={{ color: "var(--mut)" }}>{filtro === "da fare" ? "Niente da fare adesso 👍" : "Nessun cantiere."}</p>}
         {lista.map(x => (
           <div className="item lead" key={x.id} onClick={() => setAperto(x.id)}>
             <b>{x.id}</b> · {x.luogo || "luogo da leggere"} <span className={`badge ${coloreStato(x)}`}>{etichettaStato(x)}</span>
             {statoDup(x.duplicato) === "dubbio" && <span className="badge b-attn" style={{ marginLeft: 4 }}>duplicato?</span>}
-            {x.interesse && <span className={`badge ${x.interesse === "alto" ? "b-alto" : x.interesse === "basso" ? "b-basso" : ""}`} style={{ marginLeft: 4 }}>interesse {x.interesse}</span>}<br />
+            {x.interesse && <span className={`badge ${x.interesse === "alto" ? "b-alto" : x.interesse === "basso" ? "b-basso" : ""}`} style={{ marginLeft: 4 }}>interesse {x.interesse}</span>}
+            {x.priorita && <span className={`badge ${COLORE_PRIORITA[x.priorita.livello]}`} style={{ marginLeft: 4 }}>priorità {x.priorita.livello} {x.priorita.punti}</span>}<br />
             <span style={{ color: "var(--mut)" }}>{[x.tipo, x.impresa, x.data].filter(Boolean).join(" · ")}</span><br />
             <span style={{ fontSize: 13 }}>➜ {prossimoPasso(x)}</span>
           </div>
@@ -458,7 +472,7 @@ function Pannello({ cfg, user }) {
 }
 
 function NuovoContatto({ onAggiungi }) {
-  const vuoto = { ruolo: RUOLI[0], nome: "", web: "", telefono: "" };
+  const vuoto = { ruolo: RUOLI[0], nome: "", web: "", telefono: "", pec: "", piva: "", indirizzo: "" };
   const [aperto, setAperto] = useState(false);
   const [k, setK] = useState(vuoto);
   const [busy, setBusy] = useState(false);
@@ -467,7 +481,7 @@ function NuovoContatto({ onAggiungi }) {
   if (!aperto) return <button className="sec" style={{ marginTop: 8 }} onClick={() => setAperto(true)}>＋ Aggiungi un contatto a mano</button>;
   const salva = async () => {
     setBusy(true); setErr("");
-    try { await onAggiungi({ ruolo: k.ruolo, nome: k.nome.trim(), telefono: k.telefono.trim(), ...sitoOEmail(k.web) }); setK(vuoto); setAperto(false); }
+    try { await onAggiungi({ ruolo: k.ruolo, nome: k.nome.trim(), telefono: k.telefono.trim(), pec: k.pec.trim(), piva: k.piva.trim(), indirizzo: k.indirizzo.trim(), ...sitoOEmail(k.web) }); setK(vuoto); setAperto(false); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
   return (
@@ -478,9 +492,12 @@ function NuovoContatto({ onAggiungi }) {
         <div><label>Sito web o email</label><input value={k.web} onChange={e => set("web", e.target.value)} autoCapitalize="none" />
           {k.web.trim() && !webValido(k.web) && <div style={{ color: "var(--err)", fontSize: 13 }}>Non sembra un sito o un'email</div>}</div>
         <div><label>Telefono</label><input value={k.telefono} onChange={e => set("telefono", e.target.value)} type="tel" /></div>
+        <div><label>PEC</label><input value={k.pec} onChange={e => set("pec", e.target.value)} autoCapitalize="none" /></div>
+        <div><label>P.IVA</label><input value={k.piva} onChange={e => set("piva", e.target.value)} inputMode="numeric" /></div>
+        <div><label>Indirizzo della sede</label><input value={k.indirizzo} onChange={e => set("indirizzo", e.target.value)} /></div>
       </div>
       <div className="azioni">
-        <button disabled={busy || (!k.web.trim() && !k.telefono.trim()) || (!!k.web.trim() && !webValido(k.web))} onClick={salva}>{busy ? "Salvo…" : "Aggiungi contatto"}</button>
+        <button disabled={busy || (!k.web.trim() && !k.telefono.trim() && !k.pec.trim()) || (!!k.web.trim() && !webValido(k.web))} onClick={salva}>{busy ? "Salvo…" : "Aggiungi contatto"}</button>
         <button className="sec" disabled={busy} onClick={() => { setAperto(false); setErr(""); }}>Annulla</button>
       </div>
       {err && <div className="msg err">{err}</div>}
@@ -503,7 +520,7 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
     const campi = { ...mod, ...extra };
     if (!Object.keys(campi).length) return;
     setBusy(true); setMsg(null);
-    try { await api(cfg, "pannello_aggiorna", { codice: user.codice, id, campi }); setCambiato(true); await carica(); setMsg({ t: "ok", s: ok }); }
+    try { const r = await api(cfg, "pannello_aggiorna", { codice: user.codice, id, campi }); setCambiato(true); await carica(); setMsg({ t: "ok", s: r.avviso ? `${ok}. ${r.avviso}` : ok }); }
     catch (e) { setMsg({ t: "err", s: e.message }); }
     finally { setBusy(false); }
   };
@@ -540,6 +557,9 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
         {dup === "si" && <div className="msg err">Duplicato confermato di {altri.map((a, i) => <span key={a}>{i ? ", " : ""}<a href="#" onClick={e => { e.preventDefault(); apriAltro(a); }}>{a}</a></span>)}: nessuna proposta partirà.
           {c["Bozza ID"] && " C'è ancora una bozza in Gmail: cancellala lì."}
           {" "}<a href="#" onClick={e => { e.preventDefault(); salva({ "Duplicato di": "NO" }, "Ripristinato: è un cantiere diverso"); }}>Annulla: non è un duplicato</a></div>}
+        {s.avviso && <div className="msg err"><b>Destinatario da cambiare.</b> {s.avviso}.{c["Bozza ID"] && " Elimina anche la bozza in Gmail."}</div>}
+        {c["Origine dati"] === "Striscione" && !c.Indirizzo && <div className="msg info">C'è solo uno striscione: scrivi indirizzo e comune del cantiere, non la sede dell'impresa.</div>}
+        {s.priorita && <div style={{ fontSize: 13, marginTop: 8 }}><span className={`badge ${COLORE_PRIORITA[s.priorita.livello]}`}>priorità {s.priorita.livello} {s.priorita.punti}/100</span> {s.priorita.motivi.join(" · ")}</div>}
         {c["Note segnalatore"] && <div className="msg info">Nota del segnalatore: {c["Note segnalatore"]}</div>}
         {(c["Motivo interesse"] || c["Note lettura AI"]) && <div style={{ fontSize: 13, marginTop: 8 }}>
           <b>AI:</b> interesse {c["Interesse infissi"] || "?"}{c["Motivo interesse"] ? ` – ${c["Motivo interesse"]}` : ""}. {c["Note lettura AI"]} {c["Affidabilità lettura"] && `(affidabilità ${c["Affidabilità lettura"]})`}
@@ -551,7 +571,7 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
 
         <div className="azioni">
           {c.Stato !== "Verificato" && dup !== "si" && <button disabled={busy} onClick={() => salva({ Stato: "Verificato" }, dup === "dubbio" ? "Verificato. La ricerca contatti parte quando decidi se è un duplicato" : "Verificato: entro 15 minuti parte la ricerca contatti")}>✓ Dati giusti: Verificato</button>}
-          {["Nessun contatto", "Email non valida", "Bozza scartata"].includes(lead) && <button className="sec" disabled={busy} onClick={() => salva({ "Stato lead": "Da cercare" }, "Ricerca contatti ripartirà al prossimo giro")}>↻ Rifai ricerca contatti</button>}
+          {(["Nessun contatto", "Email non valida", "Bozza scartata"].includes(lead) || (s.avviso && !c["Bozza ID"])) && <button className="sec" disabled={busy} onClick={() => salva({ "Stato lead": "Da cercare", "Destinatario": "", "Ruolo destinatario": "", "Email destinatario": "" }, "Ricerca contatti ripartirà al prossimo giro")}>↻ Rifai ricerca contatti</button>}
           {lead && !["Stop", "Non interessato", "Chiuso senza risposta"].includes(lead) && <button className="sec" disabled={busy} onClick={() => confirm("Fermare questo lead? Niente più proposte né follow-up.") && salva({ "Stato lead": "Stop" }, "Lead fermato")}>■ Ferma il lead</button>}
         </div>
         {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
@@ -570,6 +590,7 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
             <div className="grid2">
               {campi.map(k => <div key={k}><label>{k}</label>
                 {k === "Note lead" ? <textarea rows="2" value={val(k)} disabled={!modificabile(k)} onChange={e => set(k, e.target.value)} />
+                  : k === "Origine dati" ? <select value={val(k)} disabled={!modificabile(k)} onChange={e => set(k, e.target.value)}>{[...new Set([val(k), ...ORIGINI])].map(x => <option key={x} value={x}>{x || "—"}</option>)}</select>
                   : <input value={val(k)} disabled={!modificabile(k)} onChange={e => set(k, e.target.value)} type={k === "Email destinatario" ? "email" : "text"} />}
               </div>)}
             </div>
@@ -594,8 +615,10 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
             {k.Telefono && <>☎ <a href={`tel:${k.Telefono}`}>{k.Telefono}</a> </>}
             {k.PEC && <span style={{ color: "var(--mut)" }}>PEC {k.PEC} </span>}
             {linkSicuro(k.Sito) ? <a href={linkSicuro(k.Sito)} target="_blank" rel="noopener noreferrer">sito</a> : k.Sito ? <span style={{ color: "var(--mut)" }}>sito {k.Sito} </span> : null}
+            {(k["P.IVA"] || k.Indirizzo) && <div style={{ fontSize: 13, color: "var(--mut)" }}>{[k["P.IVA"] && `P.IVA ${k["P.IVA"]}`, k.Indirizzo].filter(Boolean).join(" · ")}</div>}
             {k.Note && <div style={{ fontSize: 13, color: "var(--mut)" }}>{k.Note}</div>}
-            {k.Email && k.Email !== val("Email destinatario") && !c["Bozza ID"] &&
+            {k.bloccato && <div style={{ fontSize: 13, color: "var(--err)" }}>⛔ {k.bloccato}</div>}
+            {k.Email && !k.bloccato && k.Email !== val("Email destinatario") && !c["Bozza ID"] &&
               <button className="sec" onClick={() => setMod(m => ({ ...m, "Destinatario": k.Nome, "Ruolo destinatario": k.Ruolo, "Email destinatario": k.Email }))}>Scrivi a questo contatto</button>}
           </div>
         ))}
@@ -703,6 +726,42 @@ function Segnalatori({ cfg, user }) {
     </div>
   );
 }
+function Rubrica({ cfg, user }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const [cerca, setCerca] = useState("");
+  const [soloBloccati, setSoloBloccati] = useState(false);
+  const carica = () => api(cfg, "pannello_rubrica", { codice: user.codice }).then(setD).catch(e => setErr(e.message));
+  useEffect(() => { carica(); }, []);
+  const cambia = async (o) => {
+    const motivo = o.bloccato ? "" : prompt(`Non contattare più ${o.nome || o.email} per nessun cantiere. Motivo?`, "ha chiesto di non essere contattato");
+    if (motivo === null || (o.bloccato && !confirm(`Permettere di nuovo le proposte a ${o.nome || o.email}?`))) return;
+    setErr("");
+    try { await api(cfg, "pannello_rubrica_blocca", { codice: user.codice, id: o.id, blocca: !o.bloccato, motivo }); carica(); }
+    catch (e) { setErr(e.message); }
+  };
+  const q = cerca.trim().toLowerCase();
+  const lista = d ? d.lista.filter(o => (!soloBloccati || o.bloccato) && (!q || JSON.stringify(o).toLowerCase().includes(q))) : [];
+  return (
+    <div className="card">
+      <b>Rubrica imprese e tecnici {d ? `(${d.lista.length})` : ""}</b>
+      <p style={{ fontSize: 13, color: "var(--mut)" }}>Si riempie da sola con i contatti dei cantieri. Chi è segnato "non contattare" non riceve proposte per nessun cantiere.</p>
+      <input value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Cerca nome, P.IVA, email, telefono…" />
+      <label style={{ fontSize: 13 }}><input type="checkbox" style={{ width: "auto" }} checked={soloBloccati} onChange={e => setSoloBloccati(e.target.checked)} /> solo da non contattare</label>
+      {err && <div className="msg err">{err}</div>}
+      {!d && !err && <p>Carico…</p>}
+      {d && lista.length === 0 && <p style={{ color: "var(--mut)" }}>Nessuna voce.</p>}
+      {lista.map(o => (
+        <div className="item" key={o.id}>
+          <b>{o.nome || o.email || o.pec}</b> {o.bloccato && <span className="badge b-basso">non contattare</span>}<br />
+          <span style={{ color: "var(--mut)" }}>{[o.telefono, o.email, o.pec && `PEC ${o.pec}`, o.piva && `P.IVA ${o.piva}`].filter(Boolean).join(" · ")}</span><br />
+          <span style={{ fontSize: 13 }}>Cantieri: {o.cantieri.join(", ") || "—"}{o.bloccato && o.motivo ? ` · ${o.motivo}${o.dal ? ` (dal ${o.dal})` : ""}` : ""}</span>
+          <div className="azioni"><button className="sec" onClick={() => cambia(o)}>{o.bloccato ? "Riattiva" : "Non contattare"}</button></div>
+        </div>
+      ))}
+    </div>
+  );
+}
 const COLORE_COMPENSO = { "Da pagare": "b-attn", "Pagato": "b-alto", "Respinto": "b-basso", "Non dovuto": "b-basso" };
 function Compensi({ cfg, user }) {
   const [d, setD] = useState(null);
@@ -771,10 +830,10 @@ function PannelloGestore({ cfg, user }) {
   return (
     <>
       <div className="chips" style={{ marginTop: 0 }}>
-        {[["cantieri", "Cantieri"], ["segnalatori", "Segnalatori"], ["compensi", "Compensi"]].map(([k, t]) =>
+        {[["cantieri", "Cantieri"], ["rubrica", "Rubrica"], ["segnalatori", "Segnalatori"], ["compensi", "Compensi"]].map(([k, t]) =>
           <span key={k} className={`chip ${vista === k ? "on" : ""}`} onClick={() => setVista(k)}>{t}</span>)}
       </div>
-      {vista === "cantieri" ? <Pannello cfg={cfg} user={user} /> : vista === "segnalatori" ? <Segnalatori cfg={cfg} user={user} /> : <Compensi cfg={cfg} user={user} />}
+      {vista === "cantieri" ? <Pannello cfg={cfg} user={user} /> : vista === "rubrica" ? <Rubrica cfg={cfg} user={user} /> : vista === "segnalatori" ? <Segnalatori cfg={cfg} user={user} /> : <Compensi cfg={cfg} user={user} />}
     </>
   );
 }
