@@ -191,6 +191,10 @@ function demoSegnalatori(azione, d) {
   }
   if (azione === "pannello_compenso_default") { DEMO_K.def = Number(d.importo); return { ok: true }; }
 }
+const DEMO_B = [
+  { id: "1", nome: "Costruzioni Esempio srl", email: "info@costruzioni-esempio.it", pec: "", telefono: "+39 333 0000001", categoria: "Impresa edile", citta: "CAGLIARI", bloccata: false },
+  { id: "2", nome: "Geom. Prova Bloccato", email: "prova@esempio.it", pec: "", telefono: "+39 333 0000002", categoria: "Tecnico", citta: "", bloccata: true },
+];
 async function demoPannello(azione, d) {
   if (/segnalator|compens/.test(azione)) return demoSegnalatori(azione, d);
   if (azione === "pannello_rubrica") return { ok: true, lista: DEMO_R.map(o => ({ ...o })) };
@@ -200,6 +204,14 @@ async function demoPannello(azione, d) {
     const id = "R-" + String(DEMO_R.length + 1).padStart(4, "0");
     DEMO_R.push({ id, nome: k.nome, piva: k.piva || "", email: k.email || "", pec: k.pec || "", telefono: k.telefono || "", bloccato: false, motivo: "", dal: "", cantieri: [] });
     return { ok: true, id, nome: k.nome, esisteva: false };
+  }
+  if (azione === "pannello_brevo") {
+    const q = d.cerca.trim().toLowerCase(), l = DEMO_B.filter(b => JSON.stringify(b).toLowerCase().includes(q));
+    return { ok: true, caricati: DEMO_B.length, totale: l.length, lista: l.map(b => ({ ...b, rubrica: DEMO_R.some(o => o.nome === b.nome) ? b.nome : "" })) };
+  }
+  if (azione === "pannello_brevo_aggiungi") {
+    const b = DEMO_B.find(x => x.id === d.id);
+    return { ...(await demoPannello("pannello_rubrica_nuovo", { contatto: { ...b, email: b.bloccata ? "" : b.email } })), senzaEmail: b.bloccata };
   }
   if (azione === "pannello_auguri") return { ok: true, oggetto: "Auguri di buone feste da Azienda demo", mittente: "demo@esempio.it", testo: "Buongiorno,\n\nauguriamo a Voi un sereno Natale e un felice anno nuovo.", piede: 'Se non desiderate altre comunicazioni rispondete "RIMUOVI" e non vi scriveremo più.',
     lista: DEMO_R.map(o => ({ id: o.id, nome: o.nome, email: o.email, escluso: o.bloccato ? "non contattare" : o.email ? "" : "nessuna email", fatto: o.auguri || "", proposta: "" })) };
@@ -803,6 +815,44 @@ function Auguri({ cfg, user, onChiudi }) {
     </div>
   );
 }
+// Contatti di Brevo: si cercano e si copiano in rubrica uno alla volta. Aggiungere un contatto non manda nulla.
+function CercaBrevo({ cfg, user, onAggiunto }) {
+  const [aperto, setAperto] = useState(false);
+  const [q, setQ] = useState("");
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!aperto) return <button className="sec" style={{ marginTop: 8 }} onClick={() => setAperto(true)}>Cerca nei contatti Brevo</button>;
+  const fai = async (f) => { setBusy(true); setErr(""); try { await f(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const cerca = async () => setR(await api(cfg, "pannello_brevo", { codice: user.codice, cerca: q }));
+  const aggiungi = async (b) => {
+    const x = await api(cfg, "pannello_brevo_aggiungi", { codice: user.codice, id: b.id });
+    onAggiunto(`${x.nome} ${x.esisteva ? "era già in rubrica: voce completata" : "aggiunto in rubrica"}${x.senzaEmail ? ", senza l'email perché in Brevo è disiscritta o bloccata" : ""}`);
+    await cerca();
+  };
+  return (
+    <div className="contatto">
+      <form onSubmit={e => { e.preventDefault(); fai(cerca); }}>
+        <label>Cerca nei contatti Brevo</label>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Nome, città, email o telefono" />
+        <div className="azioni">
+          <button disabled={busy || q.trim().length < 3}>{busy ? "Attendi…" : "Cerca in Brevo"}</button>
+          <button type="button" className="sec" onClick={() => { setAperto(false); setR(null); setErr(""); }}>Chiudi</button>
+        </div>
+      </form>
+      {err && <div className="msg err">{err}</div>}
+      {r && <p style={{ fontSize: 13, color: "var(--mut)" }}>{!r.caricati ? "I contatti Brevo non sono ancora stati caricati nel foglio." : r.totale > r.lista.length ? `${r.totale} trovati, ecco i primi ${r.lista.length}: scrivi qualcosa in più` : r.totale === 1 ? "1 trovato" : `${r.totale} trovati`}</p>}
+      {r && r.lista.map(b => (
+        <div className="item" key={b.id}>
+          <b>{b.nome || b.email || b.telefono}</b> <span style={{ fontSize: 13, color: "var(--mut)" }}>{[b.categoria, b.citta].filter(Boolean).join(" · ")}</span><br />
+          <span style={{ color: "var(--mut)" }}>{[b.telefono, b.email && (b.bloccata ? `${b.email} (non scrivere: disiscritta o bloccata)` : b.email), b.pec && `PEC ${b.pec}`].filter(Boolean).join(" · ")}</span>
+          {b.rubrica ? <div style={{ fontSize: 13 }}>Già in rubrica: {b.rubrica}</div>
+            : <div className="azioni"><button className="sec" disabled={busy} onClick={() => fai(() => aggiungi(b))}>Aggiungi in rubrica</button></div>}
+        </div>
+      ))}
+    </div>
+  );
+}
 function Rubrica({ cfg, user }) {
   const [auguri, setAuguri] = useState(false);
   const [msg, setMsg] = useState("");
@@ -833,6 +883,7 @@ function Rubrica({ cfg, user }) {
       <p style={{ fontSize: 13, color: "var(--mut)" }}>Si riempie da sola con i contatti dei cantieri. Chi è segnato "non contattare" non riceve proposte per nessun cantiere.</p>
       <button className="sec" onClick={() => setAuguri(true)}>Auguri di Natale</button>
       <NuovoContatto inRubrica onAggiungi={aggiungi} />
+      <CercaBrevo cfg={cfg} user={user} onAggiunto={t => { setMsg(t); carica(); }} />
       {msg && <div className="msg ok">{msg}</div>}
       <input value={cerca} onChange={e => setCerca(e.target.value)} placeholder="Cerca nome, P.IVA, email, telefono…" />
       <label style={{ fontSize: 13 }}><input type="checkbox" style={{ width: "auto" }} checked={soloBloccati} onChange={e => setSoloBloccati(e.target.checked)} /> solo da non contattare</label>
@@ -844,6 +895,7 @@ function Rubrica({ cfg, user }) {
           <b>{o.nome || o.email || o.pec}</b> {o.bloccato && <span className="badge b-basso">non contattare</span>}<br />
           <span style={{ color: "var(--mut)" }}>{[o.telefono, o.email, o.pec && `PEC ${o.pec}`, o.piva && `P.IVA ${o.piva}`].filter(Boolean).join(" · ")}</span><br />
           <span style={{ fontSize: 13 }}>Cantieri: {o.cantieri.join(", ") || "—"}{o.bloccato && o.motivo ? ` · ${o.motivo}${o.dal ? ` (dal ${o.dal})` : ""}` : ""}</span>
+          {(o.brevo || []).map(b => <div key={b.id} style={{ fontSize: 13, color: "var(--mut)" }}>In Brevo, da verificare: {[b.nome, b.telefono, b.email && (b.bloccata ? `${b.email} (non scrivere: disiscritta o bloccata)` : b.email)].filter(Boolean).join(" · ")}</div>)}
           <div className="azioni"><button className="sec" onClick={() => cambia(o)}>{o.bloccato ? "Riattiva" : "Non contattare"}</button></div>
         </div>
       ))}
