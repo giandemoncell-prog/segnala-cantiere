@@ -3,8 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f6f8b">
+<meta name="theme-color" content="#b3262c">
 <title>Segnala cantiere</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="icone/icona-192.png">
+<link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Segnala cantiere">
+<script>
+  // Android avvisa presto che l'app si può installare: lo tengo da parte per il pulsante "Installa"
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.invitoInstalla = e; window.dispatchEvent(new Event("sc-installa")); });
+  window.addEventListener("appinstalled", () => { window.invitoInstalla = null; window.dispatchEvent(new Event("sc-installa")); });
+  if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+</script>
 <style>
   :root { --c: #1f6f8b; --bg: #f4f6f8; --txt: #1d2730; --mut: #66737f; --ok: #2e8b57; --err: #c0392b; }
   * { box-sizing: border-box; }
@@ -915,6 +926,28 @@ function PannelloGestore({ cfg, user }) {
   );
 }
 
+// Pulsante per mettere l'app sul telefono. Nascosto se è già aperta come app; sul computer appare solo se il browser può installarla.
+function Installa() {
+  const [, aggiorna] = useState(0);
+  const [guida, setGuida] = useState(false);
+  useEffect(() => { const f = () => aggiorna(n => n + 1); window.addEventListener("sc-installa", f); return () => window.removeEventListener("sc-installa", f); }, []);
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return null;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const invito = window.invitoInstalla;
+  if (!invito && !ios && !/Android/.test(navigator.userAgent)) return null;
+  const installa = async () => {
+    if (!invito) return setGuida(g => !g);
+    invito.prompt(); await invito.userChoice; window.invitoInstalla = null; aggiorna(n => n + 1); // l'invito vale una volta sola
+  };
+  return (
+    <div className="card">
+      <button className="sec" onClick={installa}>📲 Installa l'app sul telefono</button>
+      {guida && !invito && (ios
+        ? <p style={{ fontSize: 14 }}>Apri questa pagina in <b>Safari</b>, tocca <b>Condividi</b> (il quadrato con la freccia in su) e poi <b>Aggiungi alla schermata Home</b>. La prima volta che apri l'app dall'icona, scrivi di nuovo il tuo codice.</p>
+        : <p style={{ fontSize: 14 }}>Apri questa pagina in <b>Chrome</b>, tocca il menu <b>⋮</b> in alto a destra e poi <b>Aggiungi a schermata Home</b> o <b>Installa app</b>.</p>)}
+    </div>
+  );
+}
 function App() {
   const [cfg, setCfg] = useState(null);
   const [cfgErr, setCfgErr] = useState("");
@@ -954,7 +987,7 @@ function App() {
       </header>
       {!cfg.backendUrl && <div className="demo">Modalità prova: i dati restano solo su questo telefono</div>}
       <main className={tab === "pannello" ? "largo" : ""}>
-        {!user ? <Login cfg={cfg} onLogin={login} /> : <>
+        {!user ? <><Login cfg={cfg} onLogin={login} /><Installa /></> : <>
           <div className="tabs">
             <button className={tab === "nuova" ? "" : "sec"} onClick={() => setTab("nuova")}>Nuova</button>
             <button className={tab === "mie" ? "" : "sec"} onClick={() => setTab("mie")}>Le mie {coda.length ? `(${coda.length} in coda)` : ""}</button>
@@ -963,6 +996,7 @@ function App() {
           {tab === "nuova" ? <NuovaSegnalazione cfg={cfg} user={user} onQueued={refreshCoda} />
             : tab === "pannello" && user.gestore ? <PannelloGestore cfg={cfg} user={user} />
             : <MieSegnalazioni cfg={cfg} user={user} coda={coda} onRetry={flush} retrying={retrying} />}
+          {tab !== "pannello" && <Installa />}
           <p style={{ textAlign: "center", fontSize: 13 }}><a href="#" onClick={e => { e.preventDefault(); logout(); }}>Esci ({user.codice})</a></p>
         </>}
       </main>
