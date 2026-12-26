@@ -221,12 +221,6 @@ async function demoPannello(azione, d) {
     const b = DEMO_B.find(x => x.id === d.id);
     return { ...(await demoPannello("pannello_rubrica_nuovo", { contatto: { ...b, email: b.bloccata ? "" : b.email } })), senzaEmail: b.bloccata };
   }
-  if (azione === "pannello_auguri") return { ok: true, oggetto: "Auguri di buone feste da Azienda demo", mittente: "demo@esempio.it", testo: "Buongiorno,\n\nauguriamo a Voi un sereno Natale e un felice anno nuovo.", piede: 'Se non desiderate altre comunicazioni rispondete "RIMUOVI" e non vi scriveremo più.',
-    lista: DEMO_R.map(o => ({ id: o.id, nome: o.nome, email: o.email, escluso: o.bloccato ? "non contattare" : o.email ? "" : "nessuna email", fatto: o.auguri || "", proposta: "" })) };
-  if (azione === "pannello_auguri_bozze") {
-    const create = DEMO_R.filter(o => d.ids.includes(o.id)); create.forEach(o => o.auguri = "oggi");
-    return { ok: true, create: create.map(o => ({ id: o.id, nome: o.nome, email: o.email })), saltate: [] };
-  }
   const demoAttesa = r => r["Stato lead"] === "Contatti trovati" && !!r["Email destinatario"] && !String(r.Consenso || "").startsWith(r["Email destinatario"]);
   if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ priorita: DEMO_PRIO[r.ID], avviso: "", attesaConsenso: demoAttesa(r), id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
     stati: ["Da leggere", "Da verificare", "Lettura fallita", "Verificato", "Contattato", "Preventivo", "Chiuso vinto", "Chiuso perso"], statiLead: ["Da cercare", "Nessun contatto", "Contatti trovati", "Bozza pronta", "Inviata", "Risposto", "Non interessato", "Email non valida", "Bozza scartata", "Chiuso senza risposta", "Stop"] };
@@ -801,60 +795,6 @@ function Segnalatori({ cfg, user }) {
     </div>
   );
 }
-// Auguri di Natale: prepara solo bozze in Gmail, l'invio lo fa sempre il gestore
-function Auguri({ cfg, user, onChiudi }) {
-  const [d, setD] = useState(null);
-  const [err, setErr] = useState("");
-  const [testo, setTesto] = useState("");
-  const [scelti, setScelti] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [esito, setEsito] = useState(null);
-  const carica = () => api(cfg, "pannello_auguri", { codice: user.codice }).then(r => { setD(r); setTesto(t => t || r.testo); }).catch(e => setErr(e.message));
-  useEffect(() => { carica(); }, []);
-  const si = d ? d.lista.filter(o => !o.escluso) : [], no = d ? d.lista.filter(o => o.escluso) : [];
-  const nuovi = si.filter(o => !o.fatto).map(o => o.id);
-  const crea = async () => {
-    const rifai = scelti.filter(id => si.some(o => o.id === id && o.fatto));
-    if (!confirm(`Creare ${scelti.length} ${scelti.length === 1 ? "bozza" : "bozze"} di auguri in Gmail?${rifai.length ? ` ${rifai.length === 1 ? "Una ripete" : rifai.length + " ripetono"} una bozza già creata.` : ""} Non parte nessuna email.`)) return;
-    setBusy(true); setErr(""); setEsito(null);
-    try { setEsito(await api(cfg, "pannello_auguri_bozze", { codice: user.codice, ids: scelti, rifai, testo })); setScelti([]); }
-    catch (e) { setErr(e.message + " Prima di riprovare controlla le Bozze in Gmail."); }
-    await carica(); setBusy(false);
-  };
-  return (
-    <div className="card">
-      <button className="sec" style={{ width: "auto" }} onClick={onChiudi}>← Rubrica</button>
-      <b style={{ display: "block", marginTop: 12 }}>Auguri di Natale</b>
-      <p style={{ fontSize: 13, color: "var(--mut)" }}>Prepara una bozza per ogni destinatario scelto. Non parte nessuna email: le rileggi e le invii tu da Gmail.</p>
-      {err && <div className="msg err">{err}</div>}
-      {!d && !err && <p>Carico…</p>}
-      {d && <>
-        <p style={{ fontSize: 13 }}>Da: {d.mittente}<br />Oggetto: <b>{d.oggetto}</b></p>
-        <label>Testo degli auguri</label>
-        <textarea rows="8" value={testo} onChange={e => setTesto(e.target.value)} />
-        <p style={{ fontSize: 13, color: "var(--mut)" }}>In fondo viene aggiunto: {d.piede}</p>
-        <b>Destinatari possibili ({si.length})</b>
-        <div className="azioni">
-          <button className="sec" disabled={busy || !nuovi.length} onClick={() => setScelti(nuovi)}>Scegli tutti ({nuovi.length})</button>
-          <button className="sec" disabled={busy || !scelti.length} onClick={() => setScelti([])}>Togli tutti</button>
-        </div>
-        {si.length === 0 && <p style={{ color: "var(--mut)" }}>Nessun contatto con un'email normale.</p>}
-        {si.map(o => (
-          <label className="item" key={o.id} style={{ display: "block", fontWeight: "normal" }}>
-            <input type="checkbox" style={{ width: "auto" }} disabled={busy} checked={scelti.includes(o.id)} onChange={e => setScelti(s => e.target.checked ? s.concat(o.id) : s.filter(x => x !== o.id))} /> <b>{o.nome}</b><br />
-            <span style={{ color: "var(--mut)" }}>{o.email}</span>
-            {(o.fatto || o.proposta) && <><br /><span style={{ fontSize: 13 }}>{[o.fatto && `bozza già creata: ${o.fatto}`, o.proposta && `proposta in corso: ${o.proposta}`].filter(Boolean).join(" · ")}</span></>}
-          </label>
-        ))}
-        <button style={{ marginTop: 12 }} disabled={busy || !scelti.length || !testo.trim()} onClick={crea}>{busy ? "Creo le bozze…" : `Crea bozze (${scelti.length})`}</button>
-        {esito && <div className={`msg ${esito.saltate.length ? "err" : "ok"}`}>Bozze create: {esito.create.length}.{esito.create.length > 0 && " Le trovi in Gmail, nelle Bozze."}
-          {esito.saltate.map(x => <div key={x.id}>{x.nome}: {x.motivo}</div>)}</div>}
-        {no.length > 0 && <details style={{ marginTop: 14 }}><summary>Esclusi ({no.length})</summary>
-          {no.map(o => <div className="item" key={o.id}><b>{o.nome}</b><br /><span style={{ fontSize: 13, color: "var(--mut)" }}>{o.escluso}</span></div>)}</details>}
-      </>}
-    </div>
-  );
-}
 // Contatti di Brevo: si cercano e si copiano in rubrica uno alla volta. Aggiungere un contatto non manda nulla.
 function CercaBrevo({ cfg, user, onAggiunto }) {
   const [aperto, setAperto] = useState(false);
@@ -894,7 +834,6 @@ function CercaBrevo({ cfg, user, onAggiunto }) {
   );
 }
 function Rubrica({ cfg, user }) {
-  const [auguri, setAuguri] = useState(false);
   const [msg, setMsg] = useState("");
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
@@ -914,14 +853,12 @@ function Rubrica({ cfg, user }) {
     const r = await api(cfg, "pannello_rubrica_nuovo", { codice: user.codice, contatto });
     setMsg(r.esisteva ? `${r.nome} era già in rubrica: ho completato la sua voce` : `${r.nome} aggiunto in rubrica`); carica();
   };
-  if (auguri) return <Auguri cfg={cfg} user={user} onChiudi={() => setAuguri(false)} />;
   const q = cerca.trim().toLowerCase();
   const lista = d ? d.lista.filter(o => (!soloBloccati || o.bloccato) && (!q || JSON.stringify(o).toLowerCase().includes(q))) : [];
   return (
     <div className="card">
       <b>Rubrica imprese e tecnici {d ? `(${d.lista.length})` : ""}</b>
       <p style={{ fontSize: 13, color: "var(--mut)" }}>Si riempie da sola con i contatti dei cantieri. Chi è segnato "non contattare" non riceve proposte per nessun cantiere.</p>
-      <button className="sec" onClick={() => setAuguri(true)}>Auguri di Natale</button>
       <NuovoContatto inRubrica onAggiungi={aggiungi} />
       <CercaBrevo cfg={cfg} user={user} onAggiunto={t => { setMsg(t); carica(); }} />
       {msg && <div className="msg ok">{msg}</div>}
