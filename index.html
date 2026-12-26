@@ -122,10 +122,18 @@ function compressImage(file, maxSide = 2000, quality = 0.85) {
 }
 
 // ---------- Backend (Apps Script). POST text/plain: nessun preflight CORS ----------
-async function api(cfg, azione, dati) {
+const rifiutate = {}; // segnalazioni in coda che il server ha rifiutato: clientId -> motivo
+// Errore di rete (niente segnale, server irraggiungibile, attesa troppo lunga): la richiesta si può ripetere più tardi
+class ErroreRete extends Error {}
+async function api(cfg, azione, dati, attesaMax = 0) {
   if (!cfg.backendUrl) return demoApi(azione, dati);
-  const r = await fetch(cfg.backendUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione, ...dati }) });
-  const j = await r.json();
+  const stop = new AbortController(), t = attesaMax ? setTimeout(() => stop.abort(), attesaMax) : null;
+  let r;
+  try { r = await fetch(cfg.backendUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ azione, ...dati }), signal: stop.signal }); }
+  catch (e) { throw new ErroreRete(stop.signal.aborted ? "Connessione troppo lenta" : "Nessuna connessione"); }
+  finally { if (t) clearTimeout(t); }
+  let j;
+  try { j = await r.json(); } catch (e) { throw new ErroreRete("Il server non risponde bene, riprova tra poco"); }
   if (!j.ok) throw new Error(j.errore || "Errore del server");
   return j;
 }
@@ -219,9 +227,11 @@ async function demoPannello(azione, d) {
     const create = DEMO_R.filter(o => d.ids.includes(o.id)); create.forEach(o => o.auguri = "oggi");
     return { ok: true, create: create.map(o => ({ id: o.id, nome: o.nome, email: o.email })), saltate: [] };
   }
-  if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ priorita: DEMO_PRIO[r.ID], avviso: "", id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
+  const demoAttesa = r => r["Stato lead"] === "Contatti trovati" && !!r["Email destinatario"] && !String(r.Consenso || "").startsWith(r["Email destinatario"]);
+  if (azione === "pannello") return { ok: true, lista: Object.values(DEMO_P).map(r => ({ priorita: DEMO_PRIO[r.ID], avviso: "", attesaConsenso: demoAttesa(r), id: r.ID, data: r["Data segnalazione"], segnalatore: r.Segnalatore, luogo: r.Comune + " " + r.Provincia, stato: r.Stato, interesse: r["Interesse infissi"], tipo: r["Tipo lavori"], impresa: r["Impresa esecutrice"], statoLead: r["Stato lead"], destinatario: r.Destinatario, emailDest: r["Email destinatario"], followup: 0, duplicato: r["Duplicato di"] })).reverse(), conta: {},
     stati: ["Da leggere", "Da verificare", "Lettura fallita", "Verificato", "Contattato", "Preventivo", "Chiuso vinto", "Chiuso perso"], statiLead: ["Da cercare", "Nessun contatto", "Contatti trovati", "Bozza pronta", "Inviata", "Risposto", "Non interessato", "Email non valida", "Bozza scartata", "Chiuso senza risposta", "Stop"] };
-  if (azione === "pannello_scheda") return { ok: true, campi: DEMO_P[d.id], priorita: DEMO_PRIO[d.id], avviso: "", foto: "", modificabili: Object.keys(DEMO_P[d.id]).filter(k => !["ID", "Data segnalazione", "Segnalatore"].includes(k)).concat("Origine dati"),
+  if (azione === "pannello_scheda") return { ok: true, campi: DEMO_P[d.id], priorita: DEMO_PRIO[d.id], avviso: "", foto: "",
+    serveConsenso: true, consenso: !!DEMO_P[d.id]["Email destinatario"] && String(DEMO_P[d.id].Consenso || "").startsWith(DEMO_P[d.id]["Email destinatario"]), attesaConsenso: demoAttesa(DEMO_P[d.id]), modificabili: Object.keys(DEMO_P[d.id]).filter(k => !["ID", "Data segnalazione", "Segnalatore"].includes(k)).concat("Origine dati"),
     contatti: DEMO_C.filter(k => k.id === d.id) };
   if (azione === "pannello_contatto") {
     const k = d.contatto;
@@ -232,16 +242,23 @@ async function demoPannello(azione, d) {
   if (azione === "pannello_aggiorna") {
     const lead = DEMO_P[d.id]["Stato lead"];
     if (statoDup(d.campi["Duplicato di"]) === "si" && lead && !LEAD_FINITI.includes(lead) && !d.campi["Stato lead"]) d.campi["Stato lead"] = "Stop";
+    const email = d.campi["Email destinatario"] ?? DEMO_P[d.id]["Email destinatario"];
+    if (d.campi.Consenso === true && !email) throw new Error("Per segnare il consenso scrivi prima l'email destinatario che ti hanno dato al telefono");
+    if ("Consenso" in d.campi) d.campi.Consenso = d.campi.Consenso ? email + " · oggi" : "";
+    else if ("Email destinatario" in d.campi) d.campi.Consenso = "";
+    if (d.campi["Email destinatario"] && !d.campi["Stato lead"] && ["", "Nessun contatto", "Da cercare"].includes(lead || "")) d.campi["Stato lead"] = "Contatti trovati";
     Object.assign(DEMO_P[d.id], d.campi); return { ok: true };
   }
 }
 
+// null se non c'è; getGps.negata = true se il telefono o il browser non danno il permesso
 function getGps() {
   return new Promise((res) => {
+    getGps.negata = false;
     if (!navigator.geolocation) return res(null);
     navigator.geolocation.getCurrentPosition(
-      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
-      () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy), t: Date.now() }),
+      e => { getGps.negata = e && e.code === 1; res(null); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   });
 }
 function distanzaMetri(lat1, lng1, lat2, lng2) {
@@ -300,7 +317,7 @@ function Login({ cfg, onLogin }) {
   const go = async () => {
     setBusy(true); setErr("");
     try { const r = await api(cfg, "login", { codice: codice.trim() }); onLogin({ codice: codice.trim().toUpperCase(), nome: r.nome, gestore: !!r.gestore }); }
-    catch (e) { setErr(e.message === "Failed to fetch" ? "Nessuna connessione. Riprova." : e.message); }
+    catch (e) { setErr(e instanceof ErroreRete ? e.message + ". Riprova quando c'è campo." : e.message); }
     finally { setBusy(false); }
   };
   return (
@@ -328,15 +345,20 @@ function NuovaSegnalazione({ cfg, user, onQueued }) {
   const web = rec.web.trim();
   const webOk = webValido(web);
   const telOk = (rec.telefono.match(/\d/g) || []).length >= 6;
-  // Obbligatori: sito o email E telefono, oppure la spunta "nessun recapito visibile"
-  const recOk = nessunRec || (!!web && webOk && telOk);
+  const tel = rec.telefono.trim();
+  // Basta un recapito (sito o email, oppure telefono) scritto bene, come nel bot Telegram; oppure la spunta "nessun recapito visibile"
+  const recOk = nessunRec || ((!web || webOk) && (!tel || telOk) && (!!web || !!tel));
   const [gps, setGps] = useState(null);
   const [gpsState, setGpsState] = useState("cerco");
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const locate = async () => { setGpsState("cerco"); const g = await getGps(); setGps(g); setGpsState(g ? "ok" : "no"); };
+  const msgRef = useRef();
+  const locate = async () => { setGpsState("cerco"); const g = await getGps(); setGps(g); setGpsState(g ? "ok" : getGps.negata ? "negata" : "no"); };
   useEffect(() => { locate(); }, []);
+  useEffect(() => { if (msg && msgRef.current) msgRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); }, [msg]);
+  // La posizione presa all'apertura dell'app può essere di un altro posto: la riprendo quando fotografi il cartello
+  const fotoCartello = v => { setCartello(v); if (v && gpsState !== "cerco" && (!gps || Date.now() - gps.t > 120000)) { setGps(null); locate(); } };
 
   const invia = async () => {
     setBusy(true); setMsg(null);
@@ -344,32 +366,34 @@ function NuovaSegnalazione({ cfg, user, onQueued }) {
     const item = { clientId: uid(), codice: user.codice, scattataIl: new Date().toISOString(), gps, note: note.trim(), recapito, fotoCartello: cartello, fotoPanoramica: panoramica };
     await idb.put(item);
     try {
-      const r = await api(cfg, "segnala", item);
+      const r = await api(cfg, "segnala", item, 90000); // le foto con poco campo: dopo 90 secondi resta in coda e riparte da sola
       await idb.del(item.clientId);
       setMsg(r.forseDuplicato
         ? { t: "info", s: `Segnalazione ${r.id} inviata. Sembra un cantiere già segnalato: lo controlliamo noi. Grazie!` }
         : { t: "ok", s: `Segnalazione ${r.id} inviata. Grazie!` });
     } catch (e) {
-      setMsg({ t: "info", s: "Nessuna connessione: la segnalazione è salvata nel telefono e partirà appena torna la rete." });
+      setMsg(e instanceof ErroreRete
+        ? { t: "info", s: `${e.message}: la segnalazione è salvata nel telefono e partirà da sola appena c'è campo. Puoi chiudere l'app.` }
+        : (rifiutate[item.clientId] = e.message, { t: "err", s: `Il server non ha accettato la segnalazione: ${e.message}. È salvata nel telefono: riprova da «Le mie» o avvisa ${cfg.nome}.` }));
     }
     setCartello(null); setPanoramica(null); setNote(""); setRec(recVuoto); setNessunRec(false); setBusy(false); onQueued();
   };
 
   return (
     <div className="card">
-      <Shot label="1. Cartello di cantiere (obbligatoria)" hint="Tocca per fotografare il cartello. Avvicinati: deve leggersi il testo." value={cartello} onChange={setCartello} />
+      <Shot label="1. Cartello di cantiere (obbligatoria)" hint="Tocca per fotografare il cartello. Avvicinati: deve leggersi il testo." value={cartello} onChange={fotoCartello} />
       <Shot label="2. Vista del cantiere o striscione (facoltativa)" hint="Tocca per una foto d'insieme o di uno striscione con nome, sito o telefono dell'impresa" value={panoramica} onChange={setPanoramica} />
       <div style={{ marginTop: 14, padding: 12, background: "#f7f9fa", borderRadius: 10 }}>
         <b>3. Recapiti visti sul posto</b>
-        <div style={{ fontSize: 13, color: "var(--mut)" }}>Sul cartello, su uno striscione, su un furgone o chiesti al capocantiere. Solo recapiti di lavoro, non di privati.</div>
+        <div style={{ fontSize: 13, color: "var(--mut)" }}>Sul cartello, su uno striscione, su un furgone o chiesti al capocantiere. Basta un sito, un'email o un telefono; meglio se più d'uno. Solo recapiti di lavoro, non di privati.</div>
         {!nessunRec && <>
           <div className="grid2">
             <div><label>Di chi è</label><select value={rec.ruolo} onChange={e => setR("ruolo", e.target.value)}>{RUOLI.map(x => <option key={x}>{x}</option>)}</select></div>
             <div><label>Nome (facoltativo)</label><input value={rec.nome} onChange={e => setR("nome", e.target.value)} placeholder="es. Edil Rossi srl" /></div>
-            <div><label>Sito web o email *</label><input value={rec.web} onChange={e => setR("web", e.target.value)} placeholder="es. www.edilrossi.it" inputMode="email" autoCapitalize="none" autoCorrect="off" />
+            <div><label>Sito web o email</label><input value={rec.web} onChange={e => setR("web", e.target.value)} placeholder="es. www.edilrossi.it" inputMode="email" autoCapitalize="none" autoCorrect="off" />
               {web && !webOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Controlla: non sembra un sito o un'email</div>}</div>
-            <div><label>Telefono *</label><input value={rec.telefono} onChange={e => setR("telefono", e.target.value)} placeholder="es. 070 123456" type="tel" inputMode="tel" />
-              {rec.telefono.trim() && !telOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Numero troppo corto</div>}</div>
+            <div><label>Telefono</label><input value={rec.telefono} onChange={e => setR("telefono", e.target.value)} placeholder="es. 070 123456" type="tel" inputMode="tel" />
+              {tel && !telOk && <div style={{ color: "var(--err)", fontSize: 13 }}>Numero troppo corto</div>}</div>
           </div>
         </>}
         <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--txt)", fontSize: 14, marginTop: 10 }}>
@@ -383,11 +407,12 @@ function NuovaSegnalazione({ cfg, user, onQueued }) {
         {gpsState === "cerco" && "📍 Cerco la posizione…"}
         {gpsState === "ok" && <>📍 Posizione presa (±{gps.acc} m) · <a href={`https://maps.google.com/?q=${gps.lat},${gps.lng}`} target="_blank">vedi</a></>}
         {gpsState === "no" && <>📍 Posizione non disponibile · <a href="#" onClick={e => { e.preventDefault(); locate(); }}>riprova</a> (puoi scrivere l'indirizzo nelle note)</>}
+        {gpsState === "negata" && <>📍 Il telefono non dà la posizione a questa app: consentila nelle impostazioni del browser (Posizione) e <a href="#" onClick={e => { e.preventDefault(); locate(); }}>riprova</a>, oppure scrivi via e numero nelle note.</>}
       </div>
       <div style={{ height: 12 }} />
-      <button disabled={!cartello || !recOk || busy} onClick={invia}>{busy ? "Invio…" : "Invia segnalazione"}</button>
-      {cartello && !recOk && <div className="msg info">Per inviare scrivi un sito web o un'email e un telefono, oppure spunta "Non c'è nessun … visibile".</div>}
-      {msg && <div className={`msg ${msg.t}`}>{msg.s}</div>}
+      <button disabled={!cartello || !recOk || busy || gpsState === "cerco"} onClick={invia}>{busy ? "Invio…" : gpsState === "cerco" && cartello ? "Attendo la posizione…" : "Invia segnalazione"}</button>
+      {cartello && !recOk && <div className="msg info">{(web && !webOk) || (tel && !telOk) ? "Correggi il recapito segnato in rosso." : "Per inviare scrivi un sito, un'email o un telefono, oppure spunta \"Non c'è nessun … visibile\"."}</div>}
+      {msg && <div ref={msgRef} className={`msg ${msg.t}`}>{msg.s}</div>}
     </div>
   );
 }
@@ -395,12 +420,13 @@ function NuovaSegnalazione({ cfg, user, onQueued }) {
 function MieSegnalazioni({ cfg, user, coda, onRetry, retrying }) {
   const [lista, setLista] = useState(null);
   const [err, setErr] = useState("");
-  useEffect(() => { api(cfg, "mie", { codice: user.codice }).then(r => setLista(r.lista)).catch(e => setErr("Non riesco a caricare l'elenco (sei offline?).")); }, [coda.length]);
+  useEffect(() => { api(cfg, "mie", { codice: user.codice }, 30000).then(r => setLista(r.lista)).catch(e => setErr(e instanceof ErroreRete ? "Non riesco a caricare l'elenco: " + e.message.toLowerCase() + "." : e.message)); }, [coda.length]);
   return (
     <>
       {coda.length > 0 && <div className="card">
         <b>In attesa di invio: {coda.length}</b>
         <p style={{ fontSize: 13, color: "var(--mut)" }}>Partono da sole quando torna la connessione.</p>
+        {coda.filter(x => x.rifiutata).map(x => <div key={x.clientId} className="msg err">Segnalazione del {fmt(x.scattataIl)} non accettata: {x.rifiutata}. Avvisa chi ti ha dato il codice.</div>)}
         <button className="sec" disabled={retrying} onClick={onRetry}>{retrying ? "Invio…" : "Riprova adesso"}</button>
       </div>}
       <div className="card">
@@ -449,6 +475,7 @@ function prossimoPasso(x) {
   if (x.stato === "Da verificare") return "Controlla i dati e premi Verificato";
   if (x.stato === "Verificato" && (!s || s === "Da cercare")) return "Ricerca contatti in corso";
   if (s === "Nessun contatto") return "Scrivi tu un'email destinatario";
+  if (x.attesaConsenso) return `Telefona a ${x.destinatario || "il destinatario"}: se dice che possiamo scrivergli, spunta Consenso nella scheda`;
   if (s === "Contatti trovati") return "Proposta in preparazione";
   if (s === "Bozza pronta") return "Bozza in Gmail: rileggila e inviala";
   if (s === "Inviata") return `Inviata il ${x.dataInvio}${x.followup ? ` · ${x.followup} follow-up` : ""}`;
@@ -467,8 +494,8 @@ function Pannello({ cfg, user }) {
   useEffect(carica, []);
   if (aperto) return <Scheda key={aperto} cfg={cfg} user={user} id={aperto} onApri={setAperto} stati={dati.stati} statiLead={dati.statiLead} onChiudi={(cambiato) => { setAperto(null); if (cambiato) carica(); }} />;
 
-  const daFare = x => statoDup(x.duplicato) === "dubbio" || (statoDup(x.duplicato) !== "si" && (!!x.avviso || ["Da verificare", "Lettura fallita"].includes(x.stato) || ["Nessun contatto", "Bozza pronta", "Risposto", "Email non valida"].includes(x.statoLead)));
-  const filtri = { "da fare": daFare, "in corso": x => !["dubbio", "si"].includes(statoDup(x.duplicato)) && ["Verificato"].includes(x.stato) && ["", "Da cercare", "Contatti trovati", "Inviata"].includes(x.statoLead || ""), "tutti": () => true };
+  const daFare = x => statoDup(x.duplicato) === "dubbio" || (statoDup(x.duplicato) !== "si" && (!!x.avviso || ["Da verificare", "Lettura fallita"].includes(x.stato) || ["Nessun contatto", "Bozza pronta", "Risposto", "Email non valida"].includes(x.statoLead) || !!x.attesaConsenso));
+  const filtri = { "da fare": daFare, "in corso": x => !["dubbio", "si"].includes(statoDup(x.duplicato)) && !x.attesaConsenso && ["Verificato"].includes(x.stato) && ["", "Da cercare", "Contatti trovati", "Inviata"].includes(x.statoLead || ""), "tutti": () => true };
   const q = cerca.trim().toLowerCase();
   const lista = dati ? dati.lista.filter(filtri[filtro]).filter(x => !q || JSON.stringify(x).toLowerCase().includes(q)) : [];
   const punti = x => x.priorita ? x.priorita.punti : -1;
@@ -495,6 +522,7 @@ function Pannello({ cfg, user }) {
           <div className="item lead" key={x.id} onClick={() => setAperto(x.id)}>
             <b>{x.id}</b> · {x.luogo || "luogo da leggere"} <span className={`badge ${coloreStato(x)}`}>{etichettaStato(x)}</span>
             {statoDup(x.duplicato) === "dubbio" && <span className="badge b-attn" style={{ marginLeft: 4 }}>duplicato?</span>}
+            {x.attesaConsenso && <span className="badge b-attn" style={{ marginLeft: 4 }}>☎ da telefonare</span>}
             {x.interesse && <span className={`badge ${x.interesse === "alto" ? "b-alto" : x.interesse === "basso" ? "b-basso" : ""}`} style={{ marginLeft: 4 }}>interesse {x.interesse}</span>}
             {x.priorita && <span className={`badge ${COLORE_PRIORITA[x.priorita.livello]}`} style={{ marginLeft: 4 }}>priorità {x.priorita.livello} {x.priorita.punti}</span>}<br />
             <span style={{ color: "var(--mut)" }}>{[x.tipo, x.impresa, x.data].filter(Boolean).join(" · ")}</span><br />
@@ -593,6 +621,10 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
           {c["Bozza ID"] && " C'è ancora una bozza in Gmail: cancellala lì."}
           {" "}<a href="#" onClick={e => { e.preventDefault(); salva({ "Duplicato di": "NO" }, "Ripristinato: è un cantiere diverso"); }}>Annulla: non è un duplicato</a></div>}
         {s.avviso && <div className="msg err"><b>Destinatario da cambiare.</b> {s.avviso}.{c["Bozza ID"] && " Elimina anche la bozza in Gmail."}</div>}
+        {s.attesaConsenso && !s.avviso && <div className="msg" style={{ background: "#fff4d6", color: "#7a5a00" }}>
+          <b>Prima telefona.</b> La proposta per {c.Destinatario ? `${c.Destinatario} (${c["Email destinatario"]})` : c["Email destinatario"]} è pronta da preparare, ma serve il permesso di scrivere.
+          Chiama (i numeri sono in fondo, tra i contatti), chiedi se possiamo mandare la proposta a questa email e, se dice sì, spunta <b>Consenso</b> qui sotto e salva.
+          Se ti dà un'altra email, scrivila in "Email destinatario" e spunta Consenso nello stesso salvataggio.</div>}
         {c["Origine dati"] === "Striscione" && !c.Indirizzo && <div className="msg info">C'è solo uno striscione: scrivi indirizzo e comune del cantiere, non la sede dell'impresa.</div>}
         {s.priorita && <div style={{ fontSize: 13, marginTop: 8 }}><span className={`badge ${COLORE_PRIORITA[s.priorita.livello]}`}>priorità {s.priorita.livello} {s.priorita.punti}/100</span> {s.priorita.motivi.join(" · ")}</div>}
         {c["Note segnalatore"] && <div className="msg info">Nota del segnalatore: {c["Note segnalatore"]}</div>}
@@ -631,6 +663,14 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
             </div>
           </div>
         ))}
+        {s.serveConsenso && <label style={{ display: "flex", gap: 8, alignItems: "flex-start", color: "var(--txt)", fontSize: 14, marginTop: 12 }}>
+          <input type="checkbox" style={{ width: "auto", marginTop: 3 }} disabled={busy || ["Bozza pronta", "Inviata", "Risposto", "Non interessato", "Chiuso senza risposta", "Stop"].includes(lead)}
+            checked={mod.Consenso !== undefined ? mod.Consenso : (s.consenso && mod["Email destinatario"] === undefined)}
+            onChange={e => set("Consenso", e.target.checked)} />
+          <span><b>Consenso</b>: ho telefonato e il destinatario ha detto che possiamo mandargli la proposta a questa email.
+            {c.Consenso && <span style={{ color: "var(--mut)" }}> (segnato: {c.Consenso})</span>}
+            {mod["Email destinatario"] !== undefined && s.consenso && mod.Consenso === undefined && <span style={{ color: "var(--err)" }}> L'email è cambiata: rispunta se il permesso vale per quella nuova.</span>}</span>
+        </label>}
         {(c["Data invio"] || c["Oggetto email"]) && <p style={{ fontSize: 13, color: "var(--mut)" }}>
           {c["Oggetto email"] && <>Oggetto: {c["Oggetto email"]}<br /></>}
           {c["Data invio"] && <>Inviata il {c["Data invio"]} · follow-up {c["N. follow-up"] || 0} · ultimo invio {c["Ultimo invio"]}</>}
@@ -654,7 +694,7 @@ function Scheda({ cfg, user, id, stati, statiLead, onChiudi, onApri }) {
             {k.Note && <div style={{ fontSize: 13, color: "var(--mut)" }}>{k.Note}</div>}
             {k.bloccato && <div style={{ fontSize: 13, color: "var(--err)" }}>⛔ {k.bloccato}</div>}
             {k.Email && !k.bloccato && k.Email !== val("Email destinatario") && !c["Bozza ID"] &&
-              <button className="sec" onClick={() => setMod(m => ({ ...m, "Destinatario": k.Nome, "Ruolo destinatario": k.Ruolo, "Email destinatario": k.Email }))}>Scrivi a questo contatto</button>}
+              <button className="sec" onClick={() => setMod(m => { const n = { ...m, "Destinatario": k.Nome, "Ruolo destinatario": k.Ruolo, "Email destinatario": k.Email }; delete n.Consenso; return n; })}>Scrivi a questo contatto</button>}
           </div>
         ))}
         {c["Bozza ID"] && <p style={{ fontSize: 13 }}>C'è una bozza in Gmail: per cambiare destinatario modificala o cancellala lì.</p>}
@@ -1014,12 +1054,14 @@ function App() {
       .catch(() => setCfgErr(`Azienda "${AZ_ID}" non configurata.`));
   }, []);
 
-  const refreshCoda = async () => setCoda(await idb.all());
+  const refreshCoda = async () => setCoda((await idb.all()).map(x => ({ ...x, rifiutata: rifiutate[x.clientId] || "" })));
   const flush = async () => {
     if (!cfg || retrying) return;
     setRetrying(true);
     for (const item of await idb.all()) {
-      try { await api(cfg, "segnala", item); await idb.del(item.clientId); } catch (e) { break; }
+      // Senza rete mi fermo; una segnalazione rifiutata dal server resta in coda ma non blocca le altre
+      try { await api(cfg, "segnala", item, 300000); await idb.del(item.clientId); delete rifiutate[item.clientId]; }
+      catch (e) { if (e instanceof ErroreRete) break; rifiutate[item.clientId] = e.message; }
     }
     await refreshCoda(); setRetrying(false);
   };
